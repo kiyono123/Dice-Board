@@ -159,7 +159,7 @@
   #dice-fallback {
     position: absolute;
     left: 50%;
-    top: 50%;
+    top: calc(50% - 3.5%);
     transform: translate(-50%, -50%);
     width: 78px;
     height: 78px;
@@ -179,7 +179,7 @@
   #board.no-3d #dice-fallback { display: flex; }
   #board.no-3d #dice-hit {
     left: 50%;
-    top: 50%;
+    top: calc(50% - 3.5%);
     width: 96px;
     height: 96px;
     pointer-events: auto;
@@ -367,7 +367,7 @@
   #diceCanvasWrap {
     position: absolute;
     left: 50%;
-    top: 50%;
+    top: calc(50% - 3.5%);
     /* 画布尺寸为骰子视觉区域的 2 倍：给投掷时向上腾空的动画留足余量，避免被画布边界裁切 */
     width: min(88%, 600px);
     height: min(88%, 600px);
