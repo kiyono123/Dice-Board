@@ -366,8 +366,9 @@
     position: absolute;
     left: 50%;
     top: 50%;
-    width: min(44%, 300px);
-    height: min(44%, 300px);
+    /* 画布尺寸为骰子视觉区域的 2 倍：给投掷时向上腾空的动画留足余量，避免被画布边界裁切 */
+    width: min(88%, 600px);
+    height: min(88%, 600px);
     transform: translate(-50%, -50%);
     display: flex;
     align-items: center;
@@ -3958,14 +3959,14 @@ function hitTestDice(clientX, clientY) {
   const size = Math.min(rect.width, rect.height);
   if (size < 4) return false;
   const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2 + size * (0.485 - 0.5);
+  const cy = rect.top + rect.height / 2 + size * (0.4925 - 0.5);
   const dx = clientX - cx;
   const dy = clientY - cy;
-  const radius = size * 0.30;
+  const radius = size * 0.15;
   return dx * dx + dy * dy <= radius * radius;
 }
 
-/* 结果气泡 / 引导提示锚点：跟随「谷」骰子画布的中央与底部（骰子半高 H = 0.215 × 画布，投影在下方） */
+/* 结果气泡 / 引导提示锚点：跟随「谷」骰子画布的中央与底部（画布为骰子视觉区域的 2 倍，骰子半高 H = 0.1075 × 画布，投影在下方） */
 function updateDiceAnchor() {
   if (!diceWrapEl) return;
   const boardRect = boardEl.getBoundingClientRect();
@@ -3978,13 +3979,13 @@ function updateDiceAnchor() {
 
   const cx = wr.left - boardRect.left + wr.width / 2;
   const cy = wr.top - boardRect.top + wr.height / 2;
-  const diceBottom = cy + size * 0.215 * 1.12;   // 骰子本体底边（略留余量）
-  const shadowBottom = cy + size * 0.36;         // 骰子投影底部
+  const diceBottom = cy + size * 0.1075 * 1.12;  // 骰子本体底边（略留余量）
+  const shadowBottom = cy + size * 0.18;         // 骰子投影底部
 
   diceHitEl.style.left = cx + 'px';
-  diceHitEl.style.top = (cy + size * (0.485 - 0.5)) + 'px';
-  diceHitEl.style.width = (size * 0.62) + 'px';
-  diceHitEl.style.height = (size * 0.62) + 'px';
+  diceHitEl.style.top = (cy + size * (0.4925 - 0.5)) + 'px';
+  diceHitEl.style.width = (size * 0.31) + 'px';
+  diceHitEl.style.height = (size * 0.31) + 'px';
 
   const below = Math.max(diceBottom, shadowBottom) + h * 0.018;
   diceResultEl.style.left = cx + 'px';
@@ -7801,12 +7802,12 @@ function initDiceEngine() {
           n = rotX(n, uAngles.x); n = rotY(n, uAngles.y); n = rotZ(n, uAngles.z);
           p = rotX(p, uTilt.x); p = rotY(p, uTilt.y);
           n = rotX(n, uTilt.x); n = rotY(n, uTilt.y);
-          float fov = uView.x * 2.4;
+          float fov = uView.x * 1.2;
           float persp = fov / (fov - p.z);
           float halfW = uView.x * 0.5;
           vec2 ndc = vec2(
             p.x * persp * uSquash.x / halfW,
-            0.03 + (uView.y + p.y * persp * uSquash.y) / halfW
+            0.015 + (uView.y + p.y * persp * uSquash.y) / halfW
           );
           float wClip = fov - p.z;
           float zNdc = clamp(-p.z / halfW, -1.0, 1.0) * 0.02;
@@ -8030,8 +8031,8 @@ function initDiceEngine() {
           gl.clearColor(0, 0, 0, 0);
           gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-          const cy = w * 0.485;
-          const H = w * 0.215;
+          const cy = w * 0.4925;   // 画布为 2 倍尺寸，基准中心相应下移，骰子屏幕位置保持不变
+          const H = w * 0.1075;    // 骰子视觉半高与原 300px 画布一致（0.215 × 原尺寸）
           const liftRatio = Math.max(0, Math.min(1, this.posY / 60));
           const shadowScale = 1 - liftRatio * 0.35;
           const shadowAlpha = 1 - liftRatio * 0.5;
@@ -8677,13 +8678,13 @@ function initDiceEngine() {
         ctx.clearRect(0, 0, w, w);
 
         const cx = w / 2;
-        const cy = w * 0.485;
-        const H = w * 0.215;      // 骰子外轮廓半边长
+        const cy = w * 0.4925;    // 画布为 2 倍尺寸，基准中心相应下移，骰子屏幕位置保持不变
+        const H = w * 0.1075;     // 骰子外轮廓半边长（与 2 倍画布匹配，视觉大小不变）
         const R = H * 0.32;       // 圆角 / 倒角半径（越大越圆润）
         const C = H - R;
         this.cx = cx;
         this.cy = cy;
-        this.fov = w * 2.4;
+        this.fov = w * 1.2;
         this.half = H;
 
         // 底部柔和投影（随骰子腾空缩小变淡）
