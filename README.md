@@ -30,7 +30,10 @@ A cute pastel-pink, single-file dice-and-board adventure game.
 
 ### 在线试玩
 
-https://kiyono123.github.io/Dice-Board/
+- **v2.0（最新版）**：https://kiyono123.github.io/Dice-Board/
+- **v1.0（经典版）**：https://kiyono123.github.io/Dice-Board/v1/
+
+版本区别：v2.0 升级了 3D 骰子与棋子表现，并优化了玩法内容；v1.0 保留早期 2D 画面与经典体验，供随时切换游玩。
 
 ### 说明
 
@@ -58,7 +61,10 @@ Download `index.html` and open it directly in a modern browser. No installation 
 
 ### Play Online
 
-https://kiyono123.github.io/Dice-Board/
+- **v2.0 (Latest)**: https://kiyono123.github.io/Dice-Board/
+- **v1.0 (Classic)**: https://kiyono123.github.io/Dice-Board/v1/
+
+Difference: v2.0 upgrades the 3D dice and player pieces and refines board content; v1.0 keeps the earlier 2D visuals and classic feel, available anytime for comparison.
 
 ### Notes
 
