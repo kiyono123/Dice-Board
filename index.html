@@ -313,6 +313,8 @@
   }
   #tiles-layer[data-count="36"] .tile-title-text{ font-size: calc(9px * var(--tile-fs, 1)); }
   #tiles-layer[data-count="6"] .tile-title-text{ font-size: calc(12px * var(--tile-fs, 1)); }
+  /* 「显示」按钮：隐藏格子上显示的玩法内容（保留序号/START/GOAL 与棋子） */
+  #tiles-layer.tiles-content-hidden .tile-title-text{ visibility: hidden; }
 
   /* 动效5：落格格号 Pop 与中心粉色扩散波纹 */
   @keyframes tileNumberPop{
@@ -1871,7 +1873,7 @@
         <span data-i18n="玩家">玩家</span>
         <div class="head-actions">
           <button id="shuffle-btn" class="mini-btn" type="button" title="随机打乱格子里的玩法内容" data-i18n="打乱" data-i18n-title="随机打乱格子里的玩法内容">打乱</button>
-          <button id="label-toggle" class="mini-btn active" type="button" title="显示/隐藏棋子名称" data-i18n="名称" data-i18n-title="显示/隐藏棋子名称" aria-pressed="true">名称</button>
+          <button id="content-toggle" class="mini-btn active" type="button" title="显示/隐藏格子上的内容" data-i18n="显示" data-i18n-title="显示/隐藏格子上的内容" aria-pressed="true">显示</button>
           <button id="add-player" class="mini-btn" type="button" data-i18n="＋ 添加">＋ 添加</button>
         </div>
       </div>
@@ -2049,7 +2051,7 @@ const CELL_COUNT_OPTIONS = [36, 18, 6];
 const CELL_COUNT_STORAGE_KEY = 'dice_board_cell_count_v1';
 const REDUCED_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 const STORAGE_KEY = 'dice_board_cells_v1';
-const LABEL_STORAGE_KEY = 'dice_board_show_labels_v1';
+const TILE_CONTENT_STORAGE_KEY = 'dice_board_show_tile_content_v1';
 const PALETTE = ['#ff4d94','#3b82f6','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#84cc16'];
 
 /* =========================================================
@@ -2082,9 +2084,8 @@ const I18N = {
     "玩家": "Players",
     "打乱": "Shuffle",
     "随机打乱格子里的玩法内容": "Shuffle the challenges on the board",
-    "名称": "Names",
-    "名称关": "Names off",
-    "显示/隐藏棋子名称": "Show/hide token names",
+    "显示": "Show",
+    "显示/隐藏格子上的内容": "Show/hide the contents on board spaces",
     "＋ 添加": "＋ Add",
     "转盘格数": "Board spaces",
     "转盘格子数量": "Number of board spaces",
@@ -2355,9 +2356,8 @@ const I18N = {
     "玩家": "プレイヤー",
     "打乱": "シャッフル",
     "随机打乱格子里的玩法内容": "マスのお題をランダムにシャッフル",
-    "名称": "名前",
-    "名称关": "名前オフ",
-    "显示/隐藏棋子名称": "コマの名前を表示/非表示",
+    "显示": "表示",
+    "显示/隐藏格子上的内容": "マスの内容を表示/非表示",
     "＋ 添加": "＋ 追加",
     "转盘格数": "マス数",
     "转盘格子数量": "マスの数",
@@ -2628,9 +2628,8 @@ const I18N = {
     "玩家": "플레이어",
     "打乱": "섞기",
     "随机打乱格子里的玩法内容": "칸의 게임 내용을 무작위로 섞기",
-    "名称": "이름",
-    "名称关": "이름 숨김",
-    "显示/隐藏棋子名称": "말 이름 표시/숨기기",
+    "显示": "표시",
+    "显示/隐藏格子上的内容": "칸 내용 표시/숨기기",
     "＋ 添加": "＋ 추가",
     "转盘格数": "칸 수",
     "转盘格子数量": "칸 수 선택",
@@ -2901,9 +2900,8 @@ const I18N = {
     "玩家": "Jugadores",
     "打乱": "Mezclar",
     "随机打乱格子里的玩法内容": "Mezclar aleatoriamente los retos de las casillas",
-    "名称": "Nombres",
-    "名称关": "Nombres off",
-    "显示/隐藏棋子名称": "Mostrar/ocultar nombres de fichas",
+    "显示": "Mostrar",
+    "显示/隐藏格子上的内容": "Mostrar/ocultar el contenido de las casillas",
     "＋ 添加": "＋ Añadir",
     "转盘格数": "Casillas",
     "转盘格子数量": "Número de casillas",
@@ -3268,9 +3266,9 @@ function showToast(text) {
    ========================================================= */
 let audioCtx = null;
 let soundOn = true;
-let showPlayerLabels = true;
+let showTileContent = true;
 try {
-  showPlayerLabels = localStorage.getItem(LABEL_STORAGE_KEY) !== '0';
+  showTileContent = localStorage.getItem(TILE_CONTENT_STORAGE_KEY) !== '0';
 } catch (e) { /* 忽略 */ }
 
 function initAudio() {
@@ -3431,7 +3429,7 @@ const turnBoxEl   = document.getElementById('turn-box');
 const turnDotEl   = document.getElementById('turn-dot');
 const addPlayerBtn= document.getElementById('add-player');
 const shuffleBtn = document.getElementById('shuffle-btn');
-const labelToggleBtn = document.getElementById('label-toggle');
+const contentToggleBtn = document.getElementById('content-toggle');
 const editBtn     = document.getElementById('edit-btn');
 const editTitleEl = document.getElementById('edit-title');
 const cellCountGroup = document.getElementById('cell-count-group');
@@ -3615,7 +3613,17 @@ function setCellTitle(i) {
   if (titleEl) titleEl.textContent = title;
 }
 
+function applyTileContentVisibility() {
+  if (tilesLayerEl) tilesLayerEl.classList.toggle('tiles-content-hidden', !showTileContent);
+  if (contentToggleBtn) {
+    contentToggleBtn.classList.toggle('active', showTileContent);
+    contentToggleBtn.setAttribute('aria-pressed', String(showTileContent));
+  }
+  if (!showTileContent) hideCellTip();
+}
+
 function showCellTip(i) {
+  if (!showTileContent) return;
   const el = cellEls[i];
   if (!el || !cellTipEl || !cells[i]) return;
   cellTipEl.innerHTML = `<b>${i + 1}</b>${escapeHtml(cells[i].title || t('未命名'))}`;
@@ -4028,8 +4036,8 @@ function refreshPlayerLabels() {
     el.style.borderColor = p.color;
     el.classList.toggle('is-current', i === currentPlayer);
   });
-  playerLabelsEl.classList.toggle('hidden', !showPlayerLabels);
-  if (showPlayerLabels) updatePlayerLabels();
+  playerLabelsEl.classList.remove('hidden');
+  updatePlayerLabels();
 }
 
 /* ---- 待机圈（移植自「谷」的 .pawn-halo：当前玩家棋子周围的 2px 虚线流动脉冲圈） ----
@@ -4195,7 +4203,7 @@ function updateTurnRing(opts = {}) {
 }
 
 function updatePlayerLabels() {
-  if (!playerLabelsEl || !showPlayerLabels) return;
+  if (!playerLabelsEl) return;
   if (playerLabelEls.length !== players.length) {
     createPlayerLabels();
     return;
@@ -5773,21 +5781,14 @@ addPlayerBtn.addEventListener('click', () => {
   if (netMode === 'host') scheduleNetStateBroadcast();
 });
 
-labelToggleBtn.addEventListener('click', () => {
+contentToggleBtn.addEventListener('click', () => {
   initAudio();
   playClickSound();
-  showPlayerLabels = !showPlayerLabels;
+  showTileContent = !showTileContent;
   try {
-    localStorage.setItem(LABEL_STORAGE_KEY, showPlayerLabels ? '1' : '0');
+    localStorage.setItem(TILE_CONTENT_STORAGE_KEY, showTileContent ? '1' : '0');
   } catch (e) { /* 忽略 */ }
-
-  labelToggleBtn.classList.toggle('active', showPlayerLabels);
-  labelToggleBtn.textContent = showPlayerLabels ? t('名称') : t('名称关');
-  labelToggleBtn.setAttribute('aria-pressed', String(showPlayerLabels));
-  if (playerLabelsEl) {
-    playerLabelsEl.classList.toggle('hidden', !showPlayerLabels);
-  }
-  if (showPlayerLabels) updatePlayerLabels();
+  applyTileContentVisibility();
 });
 
 function onBoardPointerMove(e) {
@@ -7723,14 +7724,8 @@ function init() {
   renderPlayerList();
   initFallbackPips();
 
-  if (labelToggleBtn) {
-    labelToggleBtn.classList.toggle('active', showPlayerLabels);
-    labelToggleBtn.textContent = showPlayerLabels ? t('名称') : t('名称关');
-    labelToggleBtn.setAttribute('aria-pressed', String(showPlayerLabels));
-  }
-  if (playerLabelsEl) {
-    playerLabelsEl.classList.toggle('hidden', !showPlayerLabels);
-  }
+  applyTileContentVisibility();
+  if (playerLabelsEl) playerLabelsEl.classList.remove('hidden');
 
   updateCellCountUI();
   updateNetUI();
