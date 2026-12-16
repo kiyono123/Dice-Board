@@ -1109,13 +1109,14 @@
   .modal-backdrop{
     position: fixed;
     inset: 0;
+    left: 0; right: 0; top: 0; bottom: 0;
     height: 100vh;
     height: 100dvh;
     background: rgba(70, 20, 48, .30);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1131,11 +1132,13 @@
   .modal{
     position: relative;
     margin: auto;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
     background: #fff;
     border-radius: 24px;
     padding: 28px 26px 22px;
-    width: min(440px, 100%);
+    width: min(440px, calc(100% - 40px));
+    max-width: 100%;
     max-height: 100%;
     overflow-y: auto;
     text-align: center;
@@ -1521,7 +1524,8 @@
       padding-bottom: max(10px, env(safe-area-inset-bottom));
     }
     .modal{
-      width: min(440px, 100%);
+      width: min(440px, calc(100% - 20px));
+      max-width: 100%;
       max-height: calc(100vh - 20px);
       max-height: calc(100dvh - 20px);
       padding: 22px 18px 18px;
@@ -1570,8 +1574,7 @@
     display: flex; align-items: center; flex-wrap: wrap; gap: 3px;
     padding: 3px; border-radius: 999px; background: #ffeaf3;
     align-self: flex-start; max-width: 100%;
-  }
-  .lang-btn{
+  }  .lang-btn{
     border: none; background: transparent; color: var(--muted);
     font-family: inherit; font-size: 11px; font-weight: 800; line-height: 1.2;
     padding: 4px 9px; border-radius: 999px; cursor: pointer;
@@ -1584,6 +1587,27 @@
     background: linear-gradient(135deg, #ff77ab, #ff4d94);
     color: #fff; box-shadow: 0 3px 9px rgba(255, 77, 148, .32);
   }
+
+  /* 统一设置弹窗 */
+  .settings-modal{ text-align: left; }
+  .settings-modal h2{
+    text-align: center;
+    font-size: 22px;
+    margin: 0 0 18px;
+  }
+  .settings-section{ margin: 0 0 16px; }
+  .settings-label{
+    display: block;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+  .settings-modal .lang-switch{ width: 100%; align-self: stretch; justify-content: center; }
+  .settings-actions{ display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+  .settings-actions .ghost-btn{ width: 100%; padding: 12px 10px; font-size: 13px; }
+  .settings-close{ width: 100%; margin-top: 12px; }
   @media (max-width: 860px){
     .lang-switch{ align-self: stretch; justify-content: center; }
   }
@@ -1644,14 +1668,6 @@
       <h1 data-i18n="骰子格子游戏">骰子格子游戏</h1>
     </div>
 
-    <div class="lang-switch" id="lang-switch" role="group" aria-label="Language / 语言">
-      <button class="lang-btn" type="button" data-lang="zh">中文</button>
-      <button class="lang-btn" type="button" data-lang="en">English</button>
-      <button class="lang-btn" type="button" data-lang="ja">日本語</button>
-      <button class="lang-btn" type="button" data-lang="ko">한국어</button>
-      <button class="lang-btn" type="button" data-lang="es">Español</button>
-    </div>
-
     <div class="section">
       <div class="section-head">
         <span data-i18n="玩家">玩家</span>
@@ -1679,8 +1695,7 @@
     </div>
 
     <div class="panel-foot">
-      <button id="edit-btn" class="ghost-btn" data-i18n="编辑格子">编辑格子</button>
-      <button id="reset-btn" class="ghost-btn" data-i18n="重置进度">重置进度</button>
+      <button id="settings-btn" class="ghost-btn"><span aria-hidden="true">⚙️ </span><span data-i18n="设置">设置</span></button>
       <button id="sound-btn" class="ghost-btn" title="音效开关" data-i18n-title="音效开关">🔊</button>
     </div>
   </aside>
@@ -1747,6 +1762,28 @@
     </div>
     <div class="who"><span id="m-who-prefix" data-i18n="由">由</span> <b id="m-player">玩家</b> <span id="m-who-suffix" data-i18n="完成">完成</span></div>
     <button class="btn-primary" id="m-btn">完成，下一位 →</button>
+  </div>
+</div>
+
+<!-- ================= 统一设置弹窗 ================= -->
+<div class="modal-backdrop" id="settings-modal">
+  <div class="modal settings-modal">
+    <h2>⚙️ <span data-i18n="设置">设置</span></h2>
+    <div class="settings-section">
+      <span class="settings-label" data-i18n="语言">语言</span>
+      <div class="lang-switch" id="lang-switch" role="group" aria-label="Language / 语言">
+        <button class="lang-btn" type="button" data-lang="zh">中文</button>
+        <button class="lang-btn" type="button" data-lang="en">English</button>
+        <button class="lang-btn" type="button" data-lang="ja">日本語</button>
+        <button class="lang-btn" type="button" data-lang="ko">한국어</button>
+        <button class="lang-btn" type="button" data-lang="es">Español</button>
+      </div>
+    </div>
+    <div class="settings-actions">
+      <button id="edit-btn" class="ghost-btn" type="button" data-i18n="编辑格子">编辑格子</button>
+      <button id="reset-btn" class="ghost-btn" type="button" data-i18n="重置进度">重置进度</button>
+    </div>
+    <button class="ghost-btn settings-close" id="settings-close" type="button" data-i18n="关闭">关闭</button>
   </div>
 </div>
 
@@ -1844,6 +1881,8 @@ const I18N = {
     "游戏记录": "Game Log",
     "编辑格子": "Edit Spaces",
     "重置进度": "Reset Progress",
+    "设置": "Settings",
+    "语言": "Language",
     "音效开关": "Sound on/off",
     "你": "You",
     "移除": "Remove",
@@ -2111,6 +2150,8 @@ const I18N = {
     "游戏记录": "ゲーム記録",
     "编辑格子": "マスを編集",
     "重置进度": "進行をリセット",
+    "设置": "設定",
+    "语言": "言語",
     "音效开关": "効果音オン/オフ",
     "你": "あなた",
     "移除": "削除",
@@ -2378,6 +2419,8 @@ const I18N = {
     "游戏记录": "게임 기록",
     "编辑格子": "칸 편집",
     "重置进度": "진행 초기화",
+    "设置": "설정",
+    "语言": "언어",
     "音效开关": "효과음 켜기/끄기",
     "你": "나",
     "移除": "제거",
@@ -2645,6 +2688,8 @@ const I18N = {
     "游戏记录": "Registro",
     "编辑格子": "Editar casillas",
     "重置进度": "Reiniciar progreso",
+    "设置": "Ajustes",
+    "语言": "Idioma",
     "音效开关": "Sonido sí/no",
     "你": "Tú",
     "移除": "Quitar",
@@ -3166,6 +3211,9 @@ const cellCountGroup = document.getElementById('cell-count-group');
 const cellCountBtns = cellCountGroup ? [...cellCountGroup.querySelectorAll('.seg-btn')] : [];
 const resetBtn    = document.getElementById('reset-btn');
 const soundBtn    = document.getElementById('sound-btn');
+const settingsBtn = document.getElementById('settings-btn');
+const settingsModal = document.getElementById('settings-modal');
+const settingsCloseBtn = document.getElementById('settings-close');
 const playerLabelsEl = document.getElementById('player-labels');
 
 const cellModal   = document.getElementById('cell-modal');
@@ -4866,7 +4914,8 @@ function finishModalEdit(showTip) {
 
 function syncModalOpenClass() {
   const open = cellModal.classList.contains('show') || editModal.classList.contains('show') ||
-               (netModal && netModal.classList.contains('show'));
+               (netModal && netModal.classList.contains('show')) ||
+               (settingsModal && settingsModal.classList.contains('show'));
   document.body.classList.toggle('modal-open', open);
 }
 
@@ -4909,6 +4958,19 @@ function closeEditModal(save = true) {
     syncModalOpenClass();
   }, REDUCED_MOTION ? 20 : 240);
   hideCellTip();
+}
+
+function openSettingsModal() {
+  if (!settingsModal) return;
+  settingsModal.classList.remove('closing');
+  settingsModal.classList.add('show');
+  syncModalOpenClass();
+}
+
+function closeSettingsModal() {
+  if (!settingsModal || !settingsModal.classList.contains('show')) return;
+  settingsModal.classList.remove('show');
+  syncModalOpenClass();
 }
 
 function showCellModal(player, idx, cell) {
@@ -5015,7 +5077,7 @@ function buildEditGrid() {
   });
 }
 
-editBtn.addEventListener('click', () => {
+function openEditModal() {
   if (netMode === 'guest') { showToast(t('只有房主可以编辑格子')); return; }
   initAudio();
   playClickSound();
@@ -5025,6 +5087,11 @@ editBtn.addEventListener('click', () => {
   editModal.classList.remove('closing');
   editModal.classList.add('show');
   syncModalOpenClass();
+}
+
+editBtn.addEventListener('click', () => {
+  closeSettingsModal();
+  openEditModal();
 });
 
 editClose.addEventListener('click', () => {
@@ -5266,7 +5333,7 @@ diceResultEl.addEventListener('click', (e) => {
   handleRoll();
 });
 
-resetBtn.addEventListener('click', () => {
+function resetGameProgress() {
   if (netMode === 'guest') { showToast(t('只有房主可以重置进度')); return; }
   initAudio();
   playClickSound();
@@ -5298,6 +5365,21 @@ resetBtn.addEventListener('click', () => {
 
   showToast(t('进度已重置'));
   if (netMode === 'host') scheduleNetStateBroadcast();
+}
+
+settingsBtn.addEventListener('click', () => {
+  initAudio();
+  playClickSound();
+  openSettingsModal();
+});
+settingsCloseBtn.addEventListener('click', closeSettingsModal);
+settingsModal.addEventListener('click', (e) => {
+  if (e.target === settingsModal) closeSettingsModal();
+});
+
+resetBtn.addEventListener('click', () => {
+  closeSettingsModal();
+  resetGameProgress();
 });
 
 soundBtn.addEventListener('click', () => {
@@ -5308,7 +5390,8 @@ soundBtn.addEventListener('click', () => {
 
 document.addEventListener('keydown', (e) => {
   const netOpen = netModal && netModal.classList.contains('show');
-  if (e.code === 'Space' && !busy && !editModal.classList.contains('show') && !cellModal.classList.contains('show') && !netOpen) {
+  const settingsOpen = settingsModal && settingsModal.classList.contains('show');
+  if (e.code === 'Space' && !busy && !editModal.classList.contains('show') && !cellModal.classList.contains('show') && !netOpen && !settingsOpen) {
     e.preventDefault();
     handleRoll();
   }
@@ -5318,6 +5401,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (editModal.classList.contains('show')) closeEditModal();
     if (netOpen) closeNetModal();
+    if (settingsOpen) closeSettingsModal();
   }
 });
 
