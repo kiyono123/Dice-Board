@@ -19,6 +19,7 @@ A cute pastel-pink, single-file dice-and-board adventure game.
 - 点击骰子或按空格掷骰前进，落到格子后完成对应挑战
 - 支持 6 / 18 / 36 格转盘（默认 18 格）
 - 支持编辑格子内容、实时保存、JSON 导入导出与随机打乱
+- 支持 中文 / English / 日本語 / 한국어 / Español 五种语言切换，界面与默认玩法内容同步翻译
 - 支持手机端摇一摇掷骰
 - 支持多人联机：房主开启房间，朋友搜索并加入同一局
 - 玩家从终点回到起点完成一圈时触发玩法内容打乱，每轮仅第一位完成一圈的玩家触发
@@ -46,6 +47,7 @@ Dice Board is a cute, pastel-pink, single-file dice-and-board adventure game. Ro
 - Click the die or press Space to roll, move forward, and complete the challenge on the landing space
 - Supports 6 / 18 / 36 board spaces (18 by default)
 - Edit space contents with real-time saving, import/export JSON, and random shuffling
+- Switch between Chinese, English, Japanese, Korean, and Spanish with one click; UI and default challenges update together
 - Shake-to-roll support on mobile devices
 - Multiplayer support: the host opens a room and friends can search for and join the same game
 - When a player completes a lap (from the finish back to the start), the board contents are shuffled; only the first player to complete a lap triggers this once per round
