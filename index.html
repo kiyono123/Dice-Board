@@ -1,0 +1,5945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>骰子格子游戏 · Dice Board</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root{
+    --pink: #ff4d94;
+    --pink-dark: #d92671;
+    --pink-soft: #ffd9e8;
+    --pink-pale: #fff0f6;
+    --ink: #2f2233;
+    --muted: #a08795;
+    --cell-size: 54px;
+  }
+  *{ box-sizing: border-box; }
+  html, body{ height: 100%; }
+  body{
+    margin: 0;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at 12% 8%, #ffe6f1 0%, transparent 42%),
+      radial-gradient(circle at 88% 92%, #ffeaf4 0%, transparent 46%),
+      radial-gradient(circle at 50% 50%, #ffffff 0%, #fff8fc 60%, #fff0f7 100%);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #app{ display: flex; height: 100vh; width: 100vw; }
+
+  /* ===================== 棋盘 ===================== */
+  #board-wrap{
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 18px;
+    position: relative;
+  }
+
+  /* 转盘舞台：当前回合提示固定在其正上方 */
+  #board-stage{
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #board{
+    position: relative;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 46%, #ffdce9 0%, #ffe7f2 30%, #fff5fb 66%, #fff0f7 100%);
+    box-shadow:
+      inset 0 0 0 2px #ffd6e6,
+      inset 0 0 82px rgba(255, 77, 148, .15),
+      0 26px 70px rgba(255, 77, 148, .18);
+  }
+  #board::before{
+    content: "";
+    position: absolute;
+    inset: 5.5%;
+    border-radius: 50%;
+    border: 2px dashed rgba(255, 77, 148, .18);
+    pointer-events: none;
+  }
+  #board::after{
+    content: "";
+    position: absolute;
+    inset: 16%;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 77, 148, .10);
+    pointer-events: none;
+  }
+
+  /* ---- 3D 渲染画布，覆盖整个棋盘 ---- */
+  #dice-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  /* ---- 玩家名称标签覆盖层 ---- */
+  #player-labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 6;
+    transition: opacity .26s ease, transform .26s ease;
+  }
+  #player-labels.hidden { opacity: 0; transform: translateY(-4px); }
+  .player-label {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .94);
+    border: 1.5px solid currentColor;
+    color: #4a3340;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.45;
+    white-space: nowrap;
+    max-width: 88px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    box-shadow: 0 3px 8px rgba(255, 77, 148, .16);
+    will-change: left, top;
+    animation: labelIn .32s cubic-bezier(.22,1,.36,1) both;
+    transition: opacity .26s ease;
+  }
+  .player-label.is-current {
+    box-shadow: 0 0 0 3px rgba(255, 77, 148, .16), 0 3px 8px rgba(255, 77, 148, .18);
+  }
+  @keyframes labelIn{
+    from{ opacity: 0; transform: translate(-50%, -88%) scale(.8); }
+    to{ opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  }
+
+  /* ---- 骰子可点击热区（仅 Three.js 不可用时启用） ---- */
+  #dice-hit {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 96px;
+    height: 96px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    z-index: 5;
+    background: transparent;
+    border: none;
+    padding: 0;
+    pointer-events: none;
+  }
+
+  /* ---- Three.js 不可用时的 2D 降级骰子：白底黑点圆角 ---- */
+  #dice-fallback {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 78px;
+    height: 78px;
+    padding: 10px;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #ffffff 0%, #f4efe9 100%);
+    border: 2px solid #30282e;
+    box-shadow:
+      0 12px 26px rgba(40, 20, 30, .28),
+      inset 0 2px 2px rgba(255, 255, 255, .9),
+      inset 0 -3px 6px rgba(0, 0, 0, .08);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 4;
+  }
+  #board.no-3d #dice-fallback { display: flex; }
+  #board.no-3d #dice-hit {
+    left: 50%;
+    top: 50%;
+    width: 96px;
+    height: 96px;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  #dice-fallback.press{ animation: dicePress .38s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes dicePress{
+    0%{ transform: translate(-50%,-50%) scale(1, 1); }
+    26%{ transform: translate(-50%,-50%) scale(1.1, .82); }
+    60%{ transform: translate(-50%,-50%) scale(.96, 1.06); }
+    100%{ transform: translate(-50%,-50%) scale(1, 1); }
+  }
+
+  .fb-pips{
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+  }
+  .fb-cell{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .fb-cell.on::after{
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #3a3a3a 0%, #141414 55%, #000 100%);
+    box-shadow:
+      inset 0 -1px 1px rgba(0, 0, 0, .8),
+      0 1px 1px rgba(255, 255, 255, .55);
+  }
+  .fb-cell.on.red::after{
+    background: radial-gradient(circle at 35% 30%, #ff6a6f 0%, #e3242b 52%, #a80f16 100%);
+    box-shadow:
+      inset 0 -1px 1px rgba(90, 0, 0, .55),
+      0 1px 1px rgba(255, 255, 255, .55);
+  }
+
+  /* ---- 骰子下方的「点击掷骰」引导提示 ---- */
+  #dice-hint {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, 0);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--muted);
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 4;
+    opacity: 0;
+    transition: opacity .25s ease;
+  }
+  #dice-hint.visible { opacity: 1; }
+
+  /* ---- 格子 ---- */
+  .cell{
+    position: absolute;
+    width: var(--cell-size);
+    height: var(--cell-size);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--pink-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 2;
+    user-select: none;
+    box-shadow: 0 3px 10px rgba(255, 77, 148, .10);
+    transition: transform .18s cubic-bezier(.34,1.56,.64,1),
+                box-shadow .18s ease, border-color .18s ease, background .18s ease;
+  }
+  .cell .num{
+    font-size: calc(var(--cell-size) * .36);
+    font-weight: 800;
+    line-height: 1;
+    color: #cf93b0;
+    transition: color .18s ease;
+  }
+  .cell:hover{
+    transform: translate(-50%, -50%) scale(1.2);
+    border-color: var(--pink);
+    z-index: 30;
+    box-shadow: 0 8px 22px rgba(255, 77, 148, .38);
+  }
+  .cell:hover .num{ color: var(--pink); }
+  .cell.active{
+    background: linear-gradient(135deg, #ff6ba6, #ff3d8a);
+    border-color: #fff;
+    box-shadow: 0 0 0 4px rgba(255, 77, 148, .22), 0 0 26px rgba(255, 77, 148, .6);
+  }
+  .cell.active .num{ color: #fff; }
+  .cell.pop{ animation: cellPop .36s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes cellPop{
+    0%{ transform: translate(-50%,-50%) scale(1); }
+    42%{ transform: translate(-50%,-50%) scale(1.38); }
+    100%{ transform: translate(-50%,-50%) scale(1); }
+  }
+  .cell.pop .num{ animation: numBump .4s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes numBump{
+    0%{ transform: scale(1); }
+    45%{ transform: scale(1.35); }
+    100%{ transform: scale(1); }
+  }
+  .cell-ripple{
+    position: absolute;
+    left: 50%; top: 50%;
+    width: calc(var(--cell-size) * .92);
+    height: calc(var(--cell-size) * .92);
+    border-radius: 50%;
+    border: 2px solid var(--pink);
+    transform: translate(-50%,-50%) scale(.55);
+    opacity: .85;
+    pointer-events: none;
+    animation: cellRipple .62s ease-out forwards;
+  }
+  @keyframes cellRipple{
+    0%{ transform: translate(-50%,-50%) scale(.55); opacity: .85; }
+    100%{ transform: translate(-50%,-50%) scale(2.2); opacity: 0; }
+  }
+
+  /* ---- 降级用 2D 棋子 ---- */
+  .tokens {
+    position: absolute;
+    bottom: -3px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 2px;
+    pointer-events: none;
+    z-index: 31;
+  }
+  .token {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    border: 1.5px solid #fff;
+    box-shadow: 0 1px 4px rgba(120, 20, 70, .35);
+  }
+  .token.is-current{ animation: tokenPulse 1.1s ease-in-out infinite; }
+  @keyframes tokenPulse{
+    0%,100%{ box-shadow: 0 0 0 0 rgba(255,77,148,.75); }
+    50%{ box-shadow: 0 0 0 5px rgba(255,77,148,0); }
+  }
+
+  /* ---- 骰子下方的点数提示 ---- */
+  #dice-result {
+    position: absolute;
+    left: 50%;
+    top: 57%;
+    transform: translate(-50%, 12px) scale(.82);
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 2px solid var(--pink);
+    border-radius: 999px;
+    padding: 5px 16px;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--pink-dark);
+    white-space: nowrap;
+    font-family: inherit;
+    line-height: 1.25;
+    appearance: none;
+    -webkit-appearance: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    pointer-events: none;
+    cursor: default;
+    box-shadow: 0 8px 20px rgba(255, 77, 148, 0.3);
+    transition: opacity .25s ease, transform .25s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease;
+    z-index: 7;
+    opacity: 0;
+  }
+  #dice-result.visible { opacity: 1; transform: translate(-50%, 0) scale(1); pointer-events: auto; cursor: pointer; }
+  #dice-result.visible:hover{
+    transform: translate(-50%, -1px) scale(1.04);
+    box-shadow: 0 10px 24px rgba(255, 77, 148, 0.38), 0 0 0 4px rgba(255, 77, 148, 0.12);
+  }
+  #dice-result.visible:active{
+    transform: translate(-50%, 1px) scale(.94);
+    box-shadow: 0 4px 12px rgba(255, 77, 148, 0.28);
+  }
+  #dice-result.visible:focus-visible{
+    outline: 2px solid var(--pink);
+    outline-offset: 3px;
+  }
+  #dice-result::after{
+    content: "↻";
+    display: inline-block;
+    margin-left: 6px;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--pink);
+    vertical-align: -1px;
+    transition: transform .35s cubic-bezier(.34,1.56,.64,1);
+  }
+  #dice-result.visible:hover::after{ transform: rotate(180deg); }
+  #dice-result span {
+    font-size: 22px;
+    color: var(--pink);
+    margin: 0 4px;
+    display: inline-block;
+    min-width: 24px;
+    text-align: center;
+    vertical-align: -2px;
+    transform-origin: 50% 62%;
+  }
+  #dice-result span.flip{ animation: numFlip .55s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes numFlip{
+    0%{ transform: rotateX(-95deg) scale(.35); opacity: 0; }
+    55%{ transform: rotateX(14deg) scale(1.45); opacity: 1; }
+    100%{ transform: rotateX(0deg) scale(1); }
+  }
+
+  /* ---- 大点数星光 ---- */
+  .spark{
+    position: absolute;
+    width: 10px; height: 10px;
+    margin: -5px 0 0 -5px;
+    background: radial-gradient(circle at 35% 35%, #fff 0 22%, #ffd166 46%, #ff4d94 100%);
+    clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+    filter: drop-shadow(0 0 5px rgba(255, 77, 148, .55));
+    pointer-events: none;
+    z-index: 8;
+    animation: sparkFly .9s cubic-bezier(.2,.7,.4,1) forwards;
+  }
+  @keyframes sparkFly{
+    0%{ transform: translate(0, 0) scale(.3) rotate(0deg); opacity: 0; }
+    15%{ opacity: 1; }
+    100%{ transform: translate(var(--dx, 0px), var(--dy, -40px)) scale(1.05) rotate(160deg); opacity: 0; }
+  }
+
+  @media (max-width: 860px){
+    #dice-result { padding: 5px 14px; font-size: 12px; }
+    #dice-result span { font-size: 19px; }
+  }
+
+  /* ---- 局域网联机入口按钮 ---- */
+  #net-btn{
+    position: absolute;
+    top: 18px;
+    left: 18px;
+    z-index: 12;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1.5px solid #ffd2e4;
+    background: rgba(255, 255, 255, .92);
+    color: var(--pink-dark);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(255, 77, 148, .14);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: background .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease, transform .12s ease;
+  }
+  #net-btn:active{ transform: scale(.94); }
+  #net-btn .net-dot{
+    width: 7px; height: 7px; flex: 0 0 7px;
+    border-radius: 50%;
+    background: #d9c2d0;
+    transition: background .2s ease, box-shadow .2s ease;
+  }
+  #net-btn.active{
+    background: linear-gradient(135deg, #34d399, #10b981);
+    border-color: #10b981;
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(16, 185, 129, .3);
+  }
+  #net-btn.active .net-dot{
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, .28);
+  }
+
+  /* ---- 联机弹窗 ---- */
+  #net-modal [hidden]{ display: none !important; }
+  #net-modal .modal{
+    width: min(560px, 100%);
+    text-align: left;
+    padding: 22px 22px 18px;
+  }
+  .net-head{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .net-head h2{
+    margin: 0;
+    font-size: 21px;
+  }
+  .net-head .ghost-btn{
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+  }
+  .net-desc{
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--muted);
+    margin: 0 0 12px;
+    white-space: normal;
+  }
+  .net-step-title{
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--ink);
+    margin: 0;
+  }
+  .net-home-actions{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .net-home-actions .btn-primary,
+  .net-home-actions .ghost-btn{
+    width: 100%;
+    min-height: 46px;
+    padding: 11px 10px;
+    font-size: 14px;
+    border-radius: 14px;
+    letter-spacing: .3px;
+  }
+  .net-search-btn{
+    background: #fff;
+  }
+  .net-search-head{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .net-search-tools{
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .net-mini-btn{
+    width: auto;
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    min-height: 30px;
+    font-size: 11.5px;
+    border-radius: 999px;
+    line-height: 1;
+  }
+  .net-search-hint{
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .net-room-list{
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 250px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .net-room-list::-webkit-scrollbar{ width: 6px; }
+  .net-room-list::-webkit-scrollbar-thumb{ background: #ffd0e3; border-radius: 4px; }
+  .net-room{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #fff7fb;
+    border: 1.5px solid #ffe6f1;
+    border-radius: 14px;
+    animation: roomIn .26s ease both;
+  }
+  @keyframes roomIn{
+    from{ opacity: 0; transform: translateY(6px); }
+  }
+  .net-room-main{ min-width: 0; flex: 1 1 auto; }
+  .net-room-name{
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .net-room-sub{
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .net-room .net-join-btn{
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 72px;
+    min-height: 34px;
+    padding: 8px 18px;
+    font-size: 13px;
+    border-radius: 999px;
+    letter-spacing: 1px;
+  }
+  .net-room-empty{
+    padding: 18px 10px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+    background: #fff9fc;
+    border: 1.5px dashed #ffdceb;
+    border-radius: 14px;
+  }
+  .net-joining{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 22px 14px;
+    background: #fff7fb;
+    border: 1.5px solid #ffe6f1;
+    border-radius: 14px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #6b5060;
+  }
+  .net-spinner{
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    border-radius: 50%;
+    border: 2.5px solid #ffd2e4;
+    border-top-color: var(--pink);
+    animation: netSpin .8s linear infinite;
+  }
+  @keyframes netSpin{ to{ transform: rotate(360deg); } }
+  .net-actions{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .net-actions .btn-primary,
+  .net-actions .ghost-btn{
+    flex: 1 1 auto;
+    width: auto;
+    min-height: 38px;
+    padding: 9px 12px;
+    font-size: 13px;
+    border-radius: 11px;
+    letter-spacing: .5px;
+  }
+  .net-actions .ghost-btn{ flex: 0 1 auto; }
+  .net-tip{
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+  .net-tip:empty{ display: none; }
+  .net-status{
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: #047857;
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+  .net-status::before{
+    content: "";
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, .16);
+  }
+  .net-info{
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: #6b5060;
+    margin: 9px 0 2px;
+  }
+  @media (max-width: 400px){
+    .net-home-actions{
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+  }
+  body.net-guest #add-player,
+  body.net-guest #shuffle-btn,
+  body.net-guest #edit-btn,
+  body.net-guest #reset-btn,
+  body.net-guest #cell-count-group,
+  body.net-guest .del-btn,
+  body.net-guest .player-name,
+  body.net-guest .player-color{
+    pointer-events: none;
+    opacity: .45;
+  }
+  body.net-guest .modal-edit-btn{ display: none; }
+  .you-tag{
+    flex: 0 0 auto;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #ffe3ef;
+    color: var(--pink-dark);
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1.35;
+  }
+  .btn-primary:disabled,
+  .ghost-btn:disabled{
+    opacity: .55;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* ---- 手机端：摇一摇掷骰开关 ---- */
+  #shake-btn{ display: none; }
+  @keyframes shakeBtnWiggle{
+    0%,100%{ transform: rotate(0deg) scale(1); }
+    25%{ transform: rotate(-8deg) scale(1.05); }
+    75%{ transform: rotate(8deg) scale(1.05); }
+  }
+
+  @media (max-width: 860px){
+    #net-btn{
+      top: 10px;
+      left: 12px;
+      padding: 6px 10px;
+      font-size: 11px;
+    }
+    #shake-btn.available{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      z-index: 12;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1.5px solid #ffd2e4;
+      background: rgba(255, 255, 255, .92);
+      color: var(--pink-dark);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(255, 77, 148, .14);
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      transition: background .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease, transform .12s ease;
+    }
+    #shake-btn.available:active{ transform: scale(.94); }
+    #shake-btn.available.active{
+      background: linear-gradient(135deg, #ff77ab, #ff4d94);
+      border-color: var(--pink);
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(255, 77, 148, .3);
+    }
+    #shake-btn.available.shaking{ animation: shakeBtnWiggle .45s ease; }
+  }
+  @media (max-width: 350px){
+    #shake-btn.available{ right: 8px; padding: 5px 8px; font-size: 10px; }
+  }
+
+  /* ===================== 侧栏 ===================== */
+  #panel{
+    flex: 0 0 348px;
+    width: 348px;
+    padding: 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    background: rgba(255, 255, 255, .78);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-left: 1px solid #ffe2ef;
+    box-shadow: -10px 0 34px rgba(255, 77, 148, .06);
+  }
+  #panel::-webkit-scrollbar{ width: 6px; }
+  #panel::-webkit-scrollbar-thumb{ background: #ffd0e3; border-radius: 3px; }
+
+  .brand{ display: flex; align-items: center; gap: 10px; }
+  .brand .dot{
+    width: 13px; height: 13px; border-radius: 50%;
+    background: var(--pink);
+    box-shadow: 0 0 0 5px rgba(255, 77, 148, .16);
+    animation: dotPulse 2.4s ease-in-out infinite;
+  }
+  @keyframes dotPulse{
+    0%,100%{ box-shadow: 0 0 0 4px rgba(255,77,148,.14); }
+    50%{ box-shadow: 0 0 0 8px rgba(255,77,148,.05); }
+  }
+  .brand h1{ font-size: 17px; margin: 0; letter-spacing: .6px; }
+
+  .section{ display: flex; flex-direction: column; gap: 6px; }
+  .section-head{
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 800; letter-spacing: 1.5px;
+    color: var(--muted); text-transform: uppercase;
+  }
+  .head-actions{
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* 转盘格数设置 */
+  .board-setting{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px 8px 13px;
+    border-radius: 13px;
+    background: #fff7fb;
+    border: 1.5px solid #ffe6f1;
+    font-size: 12px;
+  }
+  .setting-label{
+    color: var(--muted);
+    font-weight: 800;
+    letter-spacing: .6px;
+  }
+  .segmented{
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 999px;
+    background: #ffeaf3;
+  }
+  .seg-btn{
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    line-height: 1.2;
+    padding: 4px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease, transform .12s ease, box-shadow .18s ease;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    white-space: nowrap;
+  }
+  .seg-btn:hover{ color: var(--pink-dark); }
+  .seg-btn:active{ transform: scale(.94); }
+  .seg-btn.active{
+    background: linear-gradient(135deg, #ff77ab, #ff4d94);
+    color: #fff;
+    box-shadow: 0 3px 9px rgba(255, 77, 148, .32);
+  }
+  .mini-btn{
+    border: 1px solid var(--pink-soft);
+    background: #fff;
+    color: var(--pink-dark);
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: .16s;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  .mini-btn:hover{ background: var(--pink-pale); border-color: var(--pink); }
+  .mini-btn.active{
+    background: linear-gradient(135deg, #ff77ab, #ff4d94);
+    border-color: var(--pink);
+    color: #fff;
+  }
+  .mini-btn.active:hover{ background: linear-gradient(135deg, #ff86b6, #ff4d94); }
+  .mini-btn:active,
+  .ghost-btn:active,
+  .del-btn:active{
+    transform: scale(.94);
+  }
+
+  #player-list{ position: relative; display: flex; flex-direction: column; gap: 6px; }
+
+  .player-row{
+    position: relative;
+    overflow: hidden;
+    display: flex; align-items: center; gap: 7px;
+    padding: 6px 8px;
+    border-radius: 12px;
+    background: #fff;
+    border: 1.5px solid #ffe6f1;
+    transition: .2s;
+  }
+  .player-row > *{ position: relative; z-index: 1; }
+  .player-row.current{
+    border-color: var(--player-color, var(--pink));
+    background: linear-gradient(135deg, #fff, #fff4f9);
+    box-shadow: 0 4px 16px rgba(var(--player-rgb, 255, 77, 148), .18);
+  }
+  .player-row.current::before{
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 8%, rgba(var(--player-rgb, 255, 77, 148), .30) 46%, transparent 84%);
+    transform: translateX(-120%);
+    animation: rowSweep .8s cubic-bezier(.25,.8,.35,1);
+    pointer-events: none;
+  }
+  .player-row.turn-flash{ animation: rowTurnFlash .8s cubic-bezier(.22,1,.36,1); }
+  @keyframes rowTurnFlash{
+    0%{ box-shadow: inset 0 0 0 0 rgba(var(--player-rgb, 255, 77, 148), 0), 0 0 0 0 rgba(var(--player-rgb, 255, 77, 148), .45); background: #fff; }
+    38%{ box-shadow: inset 0 0 0 3px rgba(var(--player-rgb, 255, 77, 148), .30), 0 0 0 6px rgba(var(--player-rgb, 255, 77, 148), .16); background: #fff0f7; }
+    100%{ box-shadow: 0 4px 16px rgba(var(--player-rgb, 255, 77, 148), .18); background: linear-gradient(135deg, #fff, #fff4f9); }
+  }
+  @keyframes rowSweep{
+    to{ transform: translateX(120%); }
+  }
+  .player-row.just-added{
+    animation: rowIn .42s cubic-bezier(.22,1.2,.36,1);
+  }
+  @keyframes rowIn{
+    0%{ opacity: 0; transform: translateX(22px); background: #ffe3ef; }
+    55%{ background: #ffe3ef; }
+    100%{ opacity: 1; transform: none; background: #fff; }
+  }
+  .player-row.removing{
+    animation: rowOut .2s ease forwards;
+  }
+  @keyframes rowOut{
+    to{ opacity: 0; transform: translateX(16px) scale(.9); }
+  }
+  .player-color{
+    position: relative;
+    width: 20px; height: 20px; flex: 0 0 20px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px #ffd6e6;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .player-color input{
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    opacity: 0; cursor: pointer; border: none; padding: 0;
+  }
+  .player-name{
+    flex: 1; min-width: 0;
+    border: none; background: transparent; outline: none;
+    font-size: 13px; font-weight: 700; color: var(--ink);
+    font-family: inherit;
+    border-bottom: 1px dashed transparent;
+    padding: 2px 0;
+  }
+  .player-name:focus{ border-bottom-color: var(--pink); }
+  .pos-badge{
+    font-size: 10px; font-weight: 800; color: var(--muted);
+    background: #fff5fa; border-radius: 999px; padding: 2px 7px;
+    flex: 0 0 auto;
+  }
+  .del-btn{
+    flex: 0 0 auto;
+    width: 19px; height: 19px; line-height: 1;
+    border: none; background: #fff0f6; color: #d98aad;
+    border-radius: 50%; cursor: pointer; font-size: 12px;
+    transition: .16s;
+  }
+  .del-btn:hover{ background: #ffe0ee; color: var(--pink-dark); }
+
+  /* 当前回合：滑动的胶囊光圈，落在下方当前玩家的胶囊上 */
+  .turn-ring{
+    position: absolute;
+    left: 0; top: 0;
+    width: 0; height: 0;
+    border-radius: 14px;
+    border: 2px solid var(--ring-color, var(--pink));
+    box-shadow: inset 0 0 0 2px rgba(var(--ring-rgb, 255,77,148), .14), 0 1px 8px rgba(var(--ring-rgb, 255,77,148), .22);
+    pointer-events: none;
+    z-index: 4;
+    opacity: 0;
+    transition: left .42s cubic-bezier(.22,1,.36,1), top .42s cubic-bezier(.22,1,.36,1), width .42s cubic-bezier(.22,1,.36,1), height .42s cubic-bezier(.22,1,.36,1), opacity .2s ease, border-color .3s ease, box-shadow .3s ease;
+    will-change: left, top, width, height;
+  }
+  .turn-ring.ready{ opacity: 1; }
+  .turn-ring.flash{ animation: turnRingFlash .8s cubic-bezier(.22,1,.36,1); }
+  @keyframes turnRingFlash{
+    0%{ box-shadow: inset 0 0 0 3px rgba(var(--ring-rgb, 255,77,148), .32), 0 0 0 0 rgba(var(--ring-rgb, 255,77,148), .45); }
+    45%{ box-shadow: inset 0 0 0 3px rgba(var(--ring-rgb, 255,77,148), .22), 0 0 0 7px rgba(var(--ring-rgb, 255,77,148), .16), 0 0 16px rgba(var(--ring-rgb, 255,77,148), .45); }
+    100%{ box-shadow: inset 0 0 0 2px rgba(var(--ring-rgb, 255,77,148), .14), 0 0 0 0 rgba(var(--ring-rgb, 255,77,148), 0), 0 1px 8px rgba(var(--ring-rgb, 255,77,148), .22); }
+  }
+  /* 转盘上方：当前回合胶囊提示 */
+  .turn-box{
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 17px 7px 12px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(255,255,255,.97), #ffe8f3);
+    border: 1.5px solid #ffd2e4;
+    box-shadow: 0 8px 22px rgba(255, 77, 148, .16), inset 0 1px 0 #fff;
+    font-size: 12.5px;
+    line-height: 1;
+    white-space: nowrap;
+    position: relative;
+    z-index: 10;
+    user-select: none;
+  }
+  .turn-dot{
+    width: 10px; height: 10px; flex: 0 0 10px;
+    border-radius: 50%;
+    background: currentColor;
+    color: var(--pink);
+    box-shadow: 0 0 0 0 rgba(var(--dot-rgb, 255, 77, 148), .45);
+    animation: turnDotPulse 1.9s ease-out infinite;
+  }
+  @keyframes turnDotPulse{
+    0%{ box-shadow: 0 0 0 0 rgba(var(--dot-rgb, 255, 77, 148), .5); }
+    70%, 100%{ box-shadow: 0 0 0 7px rgba(var(--dot-rgb, 255, 77, 148), 0); }
+  }
+  .turn-label{ color: var(--muted); font-weight: 700; letter-spacing: 1px; }
+  .turn-sep{ width: 1px; height: 12px; background: #ffc9de; border-radius: 1px; }
+  #turn-name{ font-weight: 800; font-size: 14px; transition: color .4s ease; }
+  #turn-name.swap{ animation: turnSwap .52s cubic-bezier(.22,1,.36,1); }
+  @keyframes turnSwap{
+    0%{ opacity: .15; transform: translateY(5px) scale(.9); filter: blur(1px); }
+    100%{ opacity: 1; transform: none; filter: blur(0); }
+  }
+  .turn-box.pulse{ animation: turnBoxPulse .64s cubic-bezier(.22,1,.36,1); }
+  @keyframes turnBoxPulse{
+    0%{ box-shadow: 0 0 0 0 rgba(255,77,148,.42), 0 8px 22px rgba(255,77,148,.16), inset 0 1px 0 #fff; }
+    100%{ box-shadow: 0 0 0 14px rgba(255,77,148,0), 0 8px 22px rgba(255,77,148,.16), inset 0 1px 0 #fff; }
+  }
+
+  #log{
+    flex: 1 1 auto;
+    min-height: 200px;
+    max-height: none;
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 6px;
+    padding-right: 3px;
+    font-size: 13px;
+    transition: opacity .26s ease, transform .26s ease;
+  }
+  #log.clearing{ opacity: 0; transform: translateY(-6px); }
+  #log::-webkit-scrollbar{ width: 5px; }
+  #log::-webkit-scrollbar-thumb{ background: #ffd0e3; border-radius: 3px; }
+  .log-line{
+    position: relative;
+    padding: 6px 10px;
+    background: #fff7fb;
+    border-radius: 10px;
+    border-left: 3px solid var(--pink-soft);
+    color: #7a6270;
+    line-height: 1.5;
+    animation: logIn .3s cubic-bezier(.22,1,.36,1);
+    word-break: break-word;
+    transition: background .4s ease, box-shadow .5s ease, border-color .5s ease;
+  }
+  .log-line.is-new{
+    border-left-color: var(--pink);
+    box-shadow: 0 4px 14px rgba(255, 77, 148, .16);
+  }
+  .log-line.is-new::after{
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: rgba(255, 110, 165, .38);
+    pointer-events: none;
+    animation: logFlash 1.15s ease-out forwards;
+  }
+  @keyframes logFlash{
+    0%{ opacity: .95; }
+    55%{ opacity: .32; }
+    100%{ opacity: 0; }
+  }
+  .log-line .log-desc{
+    display: block;
+    margin-top: 2px;
+    color: #a08795;
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+  }
+  @keyframes logIn{ from{ opacity: 0; transform: translateY(-10px);} to{ opacity: 1; transform: none;} }
+
+  .panel-foot{ display: flex; gap: 8px; }
+  .ghost-btn{
+    flex: 1;
+    padding: 9px 8px;
+    border-radius: 12px;
+    border: 1.5px solid #ffd9e8;
+    background: #fff;
+    color: var(--pink-dark);
+    font-size: 12px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: .16s;
+    white-space: nowrap;
+  }
+  .ghost-btn:hover{ background: var(--pink-pale); border-color: var(--pink); }
+  #sound-btn{ flex: 0 0 44px; font-size: 15px; }
+
+  /* ===================== 弹窗 ===================== */
+  body.modal-open{ overflow: hidden; }
+
+  .modal-backdrop{
+    position: fixed;
+    inset: 0;
+    height: 100vh;
+    height: 100dvh;
+    background: rgba(70, 20, 48, .30);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    opacity: 0; pointer-events: none;
+    transition: opacity .22s ease;
+    z-index: 200;
+    padding: 20px;
+  }
+  .modal-backdrop.show{ opacity: 1; pointer-events: auto; }
+  .modal-backdrop.show.closing{ opacity: 0; pointer-events: none; }
+
+  .modal{
+    position: relative;
+    margin: auto;
+    flex: 0 0 auto;
+    background: #fff;
+    border-radius: 24px;
+    padding: 28px 26px 22px;
+    width: min(440px, 100%);
+    max-height: 100%;
+    overflow-y: auto;
+    text-align: center;
+    box-shadow: 0 34px 80px rgba(190, 40, 110, .28);
+    transform: translate(var(--from-x, 0px), var(--from-y, 20px)) scale(.94);
+    opacity: 0;
+    transition: transform .36s cubic-bezier(.34,1.56,.64,1), opacity .22s ease;
+    border: 1px solid #ffe3ef;
+    will-change: transform, opacity;
+  }
+  .modal-backdrop.show .modal{ transform: none; opacity: 1; }
+  .modal-backdrop.show.closing .modal{
+    transform: translateY(16px) scale(.96);
+    opacity: 0;
+    transition: transform .24s ease, opacity .2s ease;
+  }
+
+  .modal .cell-no{
+    display: inline-block;
+    padding: 5px 16px;
+    border-radius: 999px;
+    background: var(--pink-pale);
+    color: var(--pink-dark);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2px;
+  }
+  .modal h2{
+    font-size: 24px;
+    margin: 12px 0 9px;
+    color: var(--ink);
+    letter-spacing: .5px;
+  }
+  .modal p{
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: #7a6270;
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+  }
+  #m-desc{
+    font-size: 19px;
+    line-height: 1.7;
+    font-weight: 400;
+    color: var(--ink);
+    letter-spacing: .3px;
+    margin: 4px 0 13px;
+  }
+  /* ---- 弹窗内的就地编辑 ---- */
+  .modal-edit-btn{
+    position: absolute;
+    top: 12px; right: 12px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--pink-soft);
+    background: #fff;
+    color: var(--pink-dark);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    cursor: pointer;
+    z-index: 2;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
+  }
+  .modal-edit-btn:hover{ background: var(--pink-pale); border-color: var(--pink); }
+  .modal-edit-btn:active{ transform: scale(.94); }
+  .modal-edit-btn.active{ background: var(--pink); border-color: var(--pink); color: #fff; }
+
+  .m-edit-fields{ margin: 4px 0 12px; text-align: left; }
+  .m-edit-fields[hidden]{ display: none; }
+  .m-edit-fields input,
+  .m-edit-fields textarea{
+    display: block;
+    width: 100%;
+    border: 1.5px solid var(--pink-soft);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-family: inherit;
+    font-size: 16px;
+    color: var(--ink);
+    background: #fffafc;
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .m-edit-fields input{
+    text-align: center;
+    font-weight: 800;
+    letter-spacing: .5px;
+    margin-bottom: 8px;
+  }
+  .m-edit-fields textarea{
+    resize: none;
+    min-height: 92px;
+    line-height: 1.6;
+    font-size: 16px;
+  }
+  .m-edit-fields input:focus,
+  .m-edit-fields textarea:focus{
+    border-color: var(--pink);
+    box-shadow: 0 0 0 3px rgba(255, 77, 148, .12);
+  }
+  .m-edit-hint{
+    margin-top: 6px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: .5px;
+  }
+
+  .modal .who{
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .modal .who b{ font-size: 14px; }
+
+  .btn-primary{
+    width: 100%;
+    padding: 13px;
+    border: none;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #ff77ab, #ff3d8a);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 10px 24px rgba(255, 61, 138, .3);
+    transition: .16s;
+    white-space: nowrap;
+  }
+  .btn-primary:hover{ transform: translateY(-1px); box-shadow: 0 14px 30px rgba(255,61,138,.4); }
+  .btn-primary:active{ transform: translateY(1px); }
+
+  /* ---- 编辑弹窗 ---- */
+  .modal.wide{
+    width: min(900px, 100%);
+    max-height: 88vh;
+    max-height: min(88vh, 88dvh);
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    padding: 22px 22px 16px;
+    overflow: hidden;
+  }
+  .wide-head{
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 12px;
+    flex-shrink: 0;
+  }
+  .wide-head h2{ font-size: 18px; margin: 0; }
+  .wide-head span{ font-size: 12px; color: var(--muted); }
+  .edit-grid{
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+    padding: 4px 6px 12px 2px;
+  }
+  .edit-grid::-webkit-scrollbar{ width: 7px; }
+  .edit-grid::-webkit-scrollbar-thumb{ background: #ffd0e3; border-radius: 4px; }
+  .edit-item{
+    background: #fff8fc;
+    border: 1.5px solid #ffe6f1;
+    border-radius: 14px;
+    padding: 9px 11px 11px;
+    animation: editItemIn .34s cubic-bezier(.22,1,.36,1) both;
+  }
+  @keyframes editItemIn{
+    from{ opacity: 0; transform: translateY(9px); }
+  }
+  .edit-item .idx{
+    font-size: 11px; font-weight: 900; letter-spacing: 1px;
+    color: var(--pink); margin-bottom: 2px;
+  }
+  .edit-item input, .edit-item textarea{
+    width: 100%;
+    border: 1.5px solid #ffdceb;
+    border-radius: 9px;
+    padding: 7px 9px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--ink);
+    background: #fff;
+    outline: none;
+    margin-top: 6px;
+    resize: vertical;
+    transition: border-color .16s;
+  }
+  .edit-item textarea{ min-height: 52px; line-height: 1.5; }
+  .edit-item input:focus, .edit-item textarea:focus{ border-color: var(--pink); }
+
+  .wide-foot{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid #ffe6f1;
+    flex-shrink: 0;
+  }
+  .wide-foot .ghost-btn{
+    flex: 0 1 auto;
+    padding: 10px 14px;
+    font-size: 13px;
+    min-height: 38px;
+  }
+  .wide-foot .btn-primary{
+    flex: 1 1 150px;
+    min-height: 38px;
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+
+  /* ---- 右上角 Toast ---- */
+  #toast-stack{
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    z-index: 500;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .toast{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px 9px 13px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .97);
+    border: 1.5px solid #ffd9e8;
+    color: var(--pink-dark);
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: 0 12px 30px rgba(190, 40, 110, .18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    max-width: 78vw;
+    opacity: 0;
+    transform: translateY(-14px) scale(.96);
+    transition: opacity .26s ease, transform .3s cubic-bezier(.34,1.56,.64,1);
+  }
+  .toast::before{
+    content: "✓";
+    flex: 0 0 16px;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: var(--pink);
+    color: #fff;
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .toast.in{ opacity: 1; transform: none; }
+  .toast.out{ opacity: 0; transform: translateY(-10px) scale(.96); }
+
+  /* ---- 格子悬停预览气泡 ---- */
+  #cell-tip{
+    position: absolute;
+    z-index: 40;
+    transform: translate(-50%, -100%) scale(.9);
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1.5px solid var(--pink);
+    color: var(--pink-dark);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 8px 22px rgba(255, 77, 148, .22);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .16s ease, transform .2s cubic-bezier(.34,1.56,.64,1);
+  }
+  #cell-tip.show{ opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  #cell-tip b{ color: var(--pink); margin-right: 5px; }
+
+  /* ---- 棋盘震动 / 回弹 ---- */
+  #board.fx-shake{ animation: boardShake .36s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes boardShake{
+    0%, 100%{ transform: translate(0, 0); }
+    14%{ transform: translate(0, 3px) rotate(.16deg); }
+    34%{ transform: translate(0, -2px) rotate(-.12deg); }
+    54%{ transform: translate(0, 2px) scale(.998); }
+    74%{ transform: translate(0, -1px); }
+  }
+  #board.fx-bounce{ animation: boardBounce .48s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes boardBounce{
+    0%{ transform: scale(.99); }
+    45%{ transform: scale(1.006); }
+    100%{ transform: scale(1); }
+  }
+
+  @media (max-width: 860px){
+    body{ overflow: auto; }
+    #app{ flex-direction: column; height: auto; min-height: 100vh; }
+
+    /* 紧凑棋盘：上方留出回合胶囊的位置（不随剩余高度拉伸） */
+    #board-wrap{
+      flex: 0 0 auto;
+      height: 52vh;
+      min-height: 350px;
+      padding: 10px 10px 8px;
+      gap: 8px;
+    }
+
+    /* 手机端去掉品牌标题行 */
+    .brand{ display: none; }
+
+    #panel{
+      flex: 0 0 auto;
+      width: 100%;
+      padding: 12px 12px 14px;
+      gap: 9px;
+      border-left: none;
+      border-top: 1px solid #ffe2ef;
+    }
+
+    /* 玩家整合为一行，可横向滑动 */
+    #player-list{
+      flex-direction: row;
+      overflow-x: auto;
+      gap: 6px;
+      padding-bottom: 2px;
+      scrollbar-width: thin;
+    }
+    #player-list::-webkit-scrollbar{ height: 4px; }
+    #player-list::-webkit-scrollbar-thumb{ background: #ffd0e3; border-radius: 4px; }
+    .player-row{
+      flex: 0 0 auto;
+      padding: 5px 7px;
+      gap: 5px;
+      border-radius: 999px;
+    }
+    .player-color{
+      width: 18px; height: 18px; flex: 0 0 18px;
+    }
+    .player-name{
+      flex: 0 0 58px;
+      width: 58px;
+      font-size: 12px;
+      padding: 1px 0;
+    }
+    .pos-badge{ padding: 1px 6px; font-size: 10px; }
+    .del-btn{ width: 18px; height: 18px; font-size: 12px; }
+
+    .head-actions .mini-btn{ padding: 3px 9px; font-size: 11px; }
+
+    .turn-ring{ border-radius: 999px; }
+    .turn-box{
+      padding: 6px 14px 6px 10px;
+      gap: 7px;
+      font-size: 11.5px;
+    }
+    .turn-dot{ width: 9px; height: 9px; flex-basis: 9px; }
+    #turn-name{ font-size: 13px; }
+
+    #log{
+      min-height: 150px;
+      max-height: 220px;
+      font-size: 12.5px;
+    }
+
+    .panel-foot{ gap: 6px; }
+    .panel-foot .ghost-btn{
+      padding: 8px 6px;
+      font-size: 12px;
+    }
+    #sound-btn{ flex: 0 0 40px; }
+
+    /* 弹窗：严格按可视视口居中，且不超出左右安全区 */
+    .modal-backdrop{
+      padding: 10px;
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+    }
+    .modal{
+      width: min(440px, 100%);
+      max-height: calc(100vh - 20px);
+      max-height: calc(100dvh - 20px);
+      padding: 22px 18px 18px;
+    }
+    .modal.wide{
+      width: 100%;
+      max-width: 900px;
+      max-height: calc(100vh - 20px);
+      max-height: calc(100dvh - 20px);
+      padding: 16px 14px 12px;
+    }
+    .wide-head{ margin-bottom: 8px; }
+    .edit-grid{
+      gap: 8px;
+      padding: 2px 4px 10px 0;
+    }
+    .edit-item{
+      padding: 8px 9px 9px;
+    }
+  }
+
+  /* 手机上编辑弹窗按钮改为两列网格，避免挤压和截断 */
+  @media (max-width: 560px){
+    .wide-foot{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .wide-foot .ghost-btn{
+      width: 100%;
+      min-width: 0;
+      padding: 9px 6px;
+      font-size: 12.5px;
+    }
+    .wide-foot .btn-primary{
+      grid-column: 1 / -1;
+      width: 100%;
+      padding: 11px 8px;
+      font-size: 14px;
+    }
+  }
+
+  /* ---- 无障碍：减少动态效果 ---- */
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{
+      animation-duration: .001ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ================= 棋盘 ================= -->
+  <div id="board-wrap">
+    <!-- 局域网联机入口 -->
+    <button id="net-btn" type="button" title="局域网联机"><span class="net-dot" aria-hidden="true"></span><span id="net-btn-text">联机</span></button>
+    <!-- 手机端：摇一摇掷骰开关（由脚本按设备能力显示） -->
+    <button id="shake-btn" type="button" title="开启后晃动手机即可掷骰子" aria-pressed="false">开启摇一摇</button>
+    <!-- 转盘上方：当前回合提示 -->
+    <div class="turn-box" id="turn-box" role="status" aria-live="polite">
+      <span class="turn-dot" id="turn-dot" aria-hidden="true"></span>
+      <span class="turn-label">当前回合</span>
+      <span class="turn-sep" aria-hidden="true"></span>
+      <span id="turn-name">—</span>
+    </div>
+    <div id="board-stage">
+    <div id="board">
+      <!-- 3D 渲染画布覆盖全屏棋盘，点击可穿透到格子 -->
+      <canvas id="dice-canvas"></canvas>
+      <!-- 点击中心的 3D 骰子即可掷骰子 -->
+      <button id="dice-hit" type="button" aria-label="点击骰子掷骰子" title="点击骰子掷骰子"></button>
+      <!-- 3D 不可用时的降级骰子：白底黑点圆角 -->
+      <div id="dice-fallback" aria-hidden="true">
+        <div class="fb-pips" id="fb-pips"></div>
+      </div>
+      <!-- 骰子下方的点数气泡：点击可再掷一次 -->
+      <button id="dice-result" type="button" title="点击再掷一次">摇到 <span id="result-num">?</span> 点</button>
+      <!-- 骰子下方的操作引导 -->
+      <div id="dice-hint">点击骰子掷骰</div>
+      <!-- 玩家名称标签 -->
+      <div id="player-labels" aria-hidden="true"></div>
+      <!-- 格子悬停预览 -->
+      <div id="cell-tip" aria-hidden="true"></div>
+    </div>
+    </div>
+  </div>
+
+  <!-- ================= 侧栏 ================= -->
+  <aside id="panel">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>骰子格子游戏</h1>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <span>玩家</span>
+        <div class="head-actions">
+          <button id="shuffle-btn" class="mini-btn" type="button" title="随机打乱格子里的玩法内容">打乱</button>
+          <button id="label-toggle" class="mini-btn active" type="button" title="显示/隐藏棋子名称" aria-pressed="true">名称</button>
+          <button id="add-player" class="mini-btn" type="button">＋ 添加</button>
+        </div>
+      </div>
+      <div id="player-list"><div class="turn-ring" id="turn-ring" aria-hidden="true"></div></div>
+    </div>
+
+    <div class="board-setting">
+      <span class="setting-label">转盘格数</span>
+      <div class="segmented" id="cell-count-group" role="group" aria-label="转盘格子数量">
+        <button class="seg-btn" type="button" data-count="36">36 格</button>
+        <button class="seg-btn" type="button" data-count="18">18 格</button>
+        <button class="seg-btn" type="button" data-count="6">6 格</button>
+      </div>
+    </div>
+
+    <div class="section" style="flex:1;">
+      <div class="section-head"><span>游戏记录</span></div>
+      <div id="log"></div>
+    </div>
+
+    <div class="panel-foot">
+      <button id="edit-btn" class="ghost-btn">编辑格子</button>
+      <button id="reset-btn" class="ghost-btn">重置进度</button>
+      <button id="sound-btn" class="ghost-btn" title="音效开关">🔊</button>
+    </div>
+  </aside>
+</div>
+
+<!-- 右上角轻提示 -->
+<div id="toast-stack" aria-live="polite"></div>
+
+<!-- ================= 局域网联机弹窗 ================= -->
+<div class="modal-backdrop" id="net-modal">
+  <div class="modal net-modal">
+    <div class="net-head">
+      <h2>🌐 局域网联机</h2>
+      <button class="ghost-btn" id="net-close" type="button">关闭</button>
+    </div>
+    <p class="net-desc">同一 Wi-Fi 下即可联机。房主开启房间后，朋友点击「搜索房间加入」就能直接进入同一局游戏；联机期间仅房主可修改格子内容、格数和玩家。</p>
+
+    <div id="net-connected-panel" hidden>
+      <div class="net-status" id="net-status">已连接</div>
+      <div class="net-info" id="net-info"></div>
+      <div class="net-actions">
+        <button class="ghost-btn" id="net-leave" type="button">退出联机</button>
+      </div>
+    </div>
+
+    <div id="net-landing-panel">
+      <div class="net-home-actions" id="net-home-actions">
+        <button class="btn-primary" id="net-host-start" type="button">🏠 开启联机房间</button>
+        <button class="ghost-btn net-search-btn" id="net-search-btn" type="button">🔍 搜索房间加入</button>
+      </div>
+      <div id="net-search-wrap" hidden>
+        <div class="net-search-head">
+          <div class="net-step-title">附近的房间</div>
+          <div class="net-search-tools">
+            <button class="ghost-btn net-mini-btn" id="net-search-refresh" type="button">重新搜索</button>
+            <button class="ghost-btn net-mini-btn" id="net-search-stop" type="button">返回</button>
+          </div>
+        </div>
+        <div class="net-search-hint" id="net-search-hint">正在搜索同一 Wi-Fi 下的房间…</div>
+        <div class="net-room-list" id="net-room-list"></div>
+      </div>
+      <div id="net-joining-panel" hidden>
+        <div class="net-joining">
+          <span class="net-spinner" aria-hidden="true"></span>
+          <span id="net-joining-text">正在加入房间…</span>
+        </div>
+      </div>
+    </div>
+    <div class="net-tip" id="net-msg"></div>
+  </div>
+</div>
+
+<!-- ================= 格子结果弹窗 ================= -->
+<div class="modal-backdrop" id="cell-modal">
+  <div class="modal">
+    <button class="modal-edit-btn" id="m-edit-btn" type="button" title="编辑本格内容" aria-label="编辑本格内容">✎ 编辑</button>
+    <div class="cell-no" id="m-cellno">第 1 格</div>
+    <h2 id="m-title">标题</h2>
+    <p id="m-desc">说明</p>
+    <div class="m-edit-fields" id="m-edit-fields" hidden>
+      <input id="m-edit-title" type="text" maxlength="24" placeholder="格子标题" autocomplete="off" />
+      <textarea id="m-edit-desc" maxlength="160" rows="4" placeholder="格子说明"></textarea>
+      <div class="m-edit-hint">修改会自动保存</div>
+    </div>
+    <div class="who">由 <b id="m-player">玩家</b> 完成</div>
+    <button class="btn-primary" id="m-btn">完成，下一位 →</button>
+  </div>
+</div>
+
+<!-- ================= 编辑弹窗 ================= -->
+<div class="modal-backdrop" id="edit-modal">
+  <div class="modal wide">
+    <div class="wide-head">
+      <h2 id="edit-title">编辑 36 个格子</h2>
+      <span>修改后会自动保存到本地</span>
+    </div>
+    <div class="edit-grid" id="edit-grid"></div>
+    <div class="wide-foot">
+      <button class="ghost-btn" id="edit-import">导入 JSON</button>
+      <button class="ghost-btn" id="edit-export">导出 JSON</button>
+      <button class="ghost-btn" id="edit-reset">恢复默认</button>
+      <button class="ghost-btn" id="edit-close">关闭</button>
+      <button class="btn-primary" id="edit-save">保存并关闭</button>
+    </div>
+    <input type="file" id="edit-import-file" accept=".json,application/json" hidden />
+  </div>
+</div>
+
+<script type="module">
+/* =========================================================
+   0. 依赖加载（Three.js + 圆角骰子几何体）
+   ========================================================= */
+let THREE = null;
+let RoundedBoxGeometry = null;
+
+try {
+  THREE = await import('three');
+} catch (err) {
+  console.warn('Three.js 加载失败，将使用简易 2D 棋子显示。', err);
+  THREE = null;
+}
+
+if (THREE) {
+  try {
+    ({ RoundedBoxGeometry } = await import('three/addons/geometries/RoundedBoxGeometry.js'));
+  } catch (err) {
+    console.warn('圆角骰子几何体加载失败，将使用普通骰子。', err);
+    RoundedBoxGeometry = null;
+  }
+}
+
+/* =========================================================
+   1. 常量与默认数据
+   ========================================================= */
+const TOTAL_CELLS = 36;
+const DEFAULT_CELL_COUNT = 18;
+const CELL_COUNT_OPTIONS = [36, 18, 6];
+const CELL_COUNT_STORAGE_KEY = 'dice_board_cell_count_v1';
+const REDUCED_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const STORAGE_KEY = 'dice_board_cells_v1';
+const LABEL_STORAGE_KEY = 'dice_board_show_labels_v1';
+const PALETTE = ['#ff4d94','#3b82f6','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#84cc16'];
+
+/* 骰子尺寸与静止高度 */
+const DICE_SCALE_FACTOR = 1.75;
+const DICE_HALF_FACTOR = DICE_SCALE_FACTOR / 2;
+
+const DEFAULT_CELLS = [
+  { title:'自我介绍', desc:'用三句话介绍自己，其中一句必须是谎话，其他人猜猜是哪句。' },
+  { title:'才艺展示', desc:'现场表演一个小才艺，至少 15 秒。' },
+  { title:'模仿秀',   desc:'模仿一位在场玩家或知名角色，让大家猜猜是谁。' },
+  { title:'讲个笑话', desc:'讲一个笑话，如果没人笑就要再讲一个。' },
+  { title:'真心话',   desc:'回答其他玩家提出的一个问题，必须如实回答。' },
+  { title:'大冒险',   desc:'接受在场玩家提出的一个小挑战。' },
+  { title:'唱一首歌', desc:'清唱一段歌曲，至少 15 秒。' },
+  { title:'画一幅画', desc:'在 60 秒内画出指定事物，让大家猜。' },
+  { title:'猜谜语',   desc:'出一道谜语给下一位玩家，答不出由他表演节目。' },
+  { title:'绕口令',   desc:'快速说三遍指定绕口令，出错就重来。' },
+  { title:'做鬼脸',   desc:'做一个最夸张的鬼脸，坚持 5 秒。' },
+  { title:'分享糗事', desc:'分享一件自己的糗事。' },
+  { title:'跳个舞',   desc:'跟着节奏跳 20 秒，动作要有活力。' },
+  { title:'背古诗',   desc:'背诵一首古诗，接不上的人受罚。' },
+  { title:'快问快答', desc:'其他玩家轮流提问，3 秒内必须回答。' },
+  { title:'表演魔术', desc:'表演一个小魔术或小把戏。' },
+  { title:'说出优点', desc:'说出在场每位玩家的一个优点。' },
+  { title:'憋笑挑战', desc:'所有人对视 20 秒，先笑的人扣一分。' },
+  { title:'模仿动物', desc:'模仿一种动物的叫声和动作，让大家猜。' },
+  { title:'讲个故事', desc:'用三个随机词语编一个 30 秒的小故事。' },
+  { title:'反向说话', desc:'把一句话倒着说出来，说错重来。' },
+  { title:'心有灵犀', desc:'和一位玩家同时说出同一个词，考验默契。' },
+  { title:'石头剪刀布', desc:'与右手边的玩家对决，输了要做 5 个深蹲。' },
+  { title:'抖抖手挑战', desc:'双手快速抖动 10 秒，看谁坚持最久。' },
+  { title:'赞美对面', desc:'真诚地赞美对面玩家 30 秒，不能重复。' },
+  { title:'方言时间', desc:'用方言说一段话，至少 10 秒。' },
+  { title:'十秒找物', desc:'10 秒内找到一件指定颜色的物品。' },
+  { title:'表情包模仿', desc:'模仿一个经典表情包，让大家猜。' },
+  { title:'数字接龙', desc:'从 1 开始报数，遇到 7 的倍数要拍手。' },
+  { title:'单脚站立', desc:'单脚站立 20 秒，晃动就重来。' },
+  { title:'土味情话', desc:'说一句土味情话，越土越好。' },
+  { title:'给队友点赞', desc:'为所有玩家送上一句真诚的祝福。' },
+  { title:'快速拍手', desc:'10 秒内尽可能多地拍手，记录成绩。' },
+  { title:'蒙眼摸物', desc:'蒙上眼睛摸一件物品，猜猜是什么。' },
+  { title:'反转指令', desc:'听到指令后做相反的动作，连续三次。' },
+  { title:'幸运星',   desc:'恭喜！你可以指定一位玩家替你完成一格挑战。' },
+];
+
+/* =========================================================
+   2. 工具函数
+   ========================================================= */
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smoothstep = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, m => (
+  { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]
+));
+
+/** 右上角轻提示 */
+function showToast(text) {
+  if (!toastStack) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  toastStack.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 360);
+  }, 2000);
+}
+
+/* =========================================================
+   3. 街机音效（Web Audio 合成）
+   ========================================================= */
+let audioCtx = null;
+let soundOn = true;
+let showPlayerLabels = true;
+try {
+  showPlayerLabels = localStorage.getItem(LABEL_STORAGE_KEY) !== '0';
+} catch (e) { /* 忽略 */ }
+
+function initAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function tone({ freq = 440, dur = .1, type = 'square', vol = .12, when = 0, slideTo = null }) {
+  if (!soundOn || !audioCtx) return;
+  const t0 = audioCtx.currentTime + when;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.03);
+}
+
+function playRollSound(duration = 1.9) {
+  if (!soundOn || !audioCtx) return;
+  tone({ freq: 160, slideTo: 880, dur: .32, type: 'sawtooth', vol: .055 });
+  let t = 0.05;
+  while (t < duration - 0.30) {
+    t += 0.028 + Math.random() * 0.07;
+    const decay = 1 - t / duration;
+    if (Math.random() < 0.30) continue;
+    tone({
+      freq: 260 + Math.random() * 1150,
+      dur: 0.032,
+      type: Math.random() < 0.5 ? 'square' : 'triangle',
+      vol: 0.014 + 0.055 * decay,
+      when: t
+    });
+  }
+  tone({ freq: 1250, slideTo: 320, dur: .28, type: 'square', vol: .05, when: duration - .42 });
+  tone({ freq: 630,  slideTo: 200, dur: .30, type: 'triangle', vol: .04, when: duration - .40 });
+}
+
+function playLandSound() {
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+    tone({ freq: f, dur: .14, type: 'triangle', vol: .10, when: i * .055 });
+  });
+}
+
+function playStepSound(step) {
+  const base = 392 * Math.pow(1.0595, step * 2);
+  tone({ freq: base, dur: .065, type: 'square', vol: .075 });
+  tone({ freq: base * 2, dur: .045, type: 'sine', vol: .045 });
+}
+
+function playConfirmSound() {
+  tone({ freq: 660, dur: .07, type: 'square', vol: .08 });
+  tone({ freq: 990, dur: .10, type: 'square', vol: .07, when: .07 });
+  tone({ freq: 1320, dur: .12, type: 'triangle', vol: .05, when: .15 });
+}
+
+function playClickSound() {
+  tone({ freq: 880, dur: .045, type: 'square', vol: .05 });
+}
+
+/* =========================================================
+   4. 数据：格子 & 玩家
+   ========================================================= */
+function loadCellCount() {
+  try {
+    const raw = parseInt(localStorage.getItem(CELL_COUNT_STORAGE_KEY), 10);
+    if (CELL_COUNT_OPTIONS.includes(raw)) return raw;
+  } catch (e) { /* 忽略 */ }
+  return DEFAULT_CELL_COUNT;
+}
+
+let cellCount = loadCellCount();
+
+function loadCells() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length === TOTAL_CELLS) {
+        return arr.map((c, i) => ({
+          title: String(c.title ?? DEFAULT_CELLS[i].title),
+          desc:  String(c.desc  ?? DEFAULT_CELLS[i].desc)
+        }));
+      }
+    }
+  } catch (e) { /* 忽略解析错误 */ }
+  return DEFAULT_CELLS.map(c => ({ ...c }));
+}
+
+function saveCells() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cells)); } catch (e) { /* 忽略 */ }
+  if (netMode === 'host') scheduleNetStateBroadcast();
+}
+
+let cells = loadCells();
+
+let players = [
+  { id: 1, name: '玩家 1', color: PALETTE[0], pos: 0 },
+  { id: 2, name: '玩家 2', color: PALETTE[1], pos: 0 }
+];
+let nextPlayerId = 3;
+let currentPlayer = 0;
+let busy = false;
+let lastRollValue = 0;
+let shuffleTriggeredThisRound = false;
+
+/* 局域网联机状态 */
+let netMode = 'off';          // off | host | guest
+let netConnected = false;
+let myPlayerId = null;        // 加入方被分配的玩家 id
+let hostPlayerId = null;      // 房主自己的玩家 id
+let hostPeer = null;          // 加入方：{ pc, dc }
+let peers = [];               // 房主：已连接/连接中的朋友
+let pendingGuestConn = null;  // 加入方：正在等待房主建立连接
+let peerSeq = 0;
+let netPendingRoll = false;   // 加入方：等待房主响应掷骰请求
+let netStateTimer = 0;
+let netRoomId = null;         // 当前房间号
+let netMqtt = null;           // 房间搜索/信令用的轻量 MQTT 连接
+let netMqttConnectPromise = null;
+let netHostReconnectTimer = 0;
+let netPresenceTimer = 0;
+let netRooms = new Map();     // 搜索到的房间
+let netSearching = false;
+let netSearchSince = 0;
+let netSearchTicker = 0;
+let netSearchReconnectTimer = 0;
+let netHostStarting = false;
+let netJoinTarget = null;     // 加入方：正在尝试加入的房间号
+let netJoinLabel = '';
+let netJoinClientId = null;
+let netJoinSeq = 0;
+let netJoinTimer = 0;
+let netJoinRetryTimer = 0;
+
+/* =========================================================
+   5. DOM 引用
+   ========================================================= */
+const boardEl     = document.getElementById('board');
+const boardWrap   = document.getElementById('board-wrap');
+const boardStage  = document.getElementById('board-stage');
+const diceCanvas  = document.getElementById('dice-canvas');
+const playerListEl= document.getElementById('player-list');
+const turnRingEl  = document.getElementById('turn-ring');
+const logEl       = document.getElementById('log');
+const turnNameEl  = document.getElementById('turn-name');
+const turnBoxEl   = document.getElementById('turn-box');
+const turnDotEl   = document.getElementById('turn-dot');
+const addPlayerBtn= document.getElementById('add-player');
+const shuffleBtn = document.getElementById('shuffle-btn');
+const labelToggleBtn = document.getElementById('label-toggle');
+const editBtn     = document.getElementById('edit-btn');
+const editTitleEl = document.getElementById('edit-title');
+const cellCountGroup = document.getElementById('cell-count-group');
+const cellCountBtns = cellCountGroup ? [...cellCountGroup.querySelectorAll('.seg-btn')] : [];
+const resetBtn    = document.getElementById('reset-btn');
+const soundBtn    = document.getElementById('sound-btn');
+const playerLabelsEl = document.getElementById('player-labels');
+
+const cellModal   = document.getElementById('cell-modal');
+const mCellNo     = document.getElementById('m-cellno');
+const mTitle      = document.getElementById('m-title');
+const mDesc       = document.getElementById('m-desc');
+const mPlayer     = document.getElementById('m-player');
+const mBtn        = document.getElementById('m-btn');
+const mEditBtn    = document.getElementById('m-edit-btn');
+const mEditFields = document.getElementById('m-edit-fields');
+const mEditTitle  = document.getElementById('m-edit-title');
+const mEditDesc   = document.getElementById('m-edit-desc');
+
+const editModal   = document.getElementById('edit-modal');
+const editGrid    = document.getElementById('edit-grid');
+const editSave    = document.getElementById('edit-save');
+const editClose   = document.getElementById('edit-close');
+const editReset   = document.getElementById('edit-reset');
+const editImport  = document.getElementById('edit-import');
+const editExport  = document.getElementById('edit-export');
+const editImportFile = document.getElementById('edit-import-file');
+
+const diceResultEl = document.getElementById('dice-result');
+const shakeBtn     = document.getElementById('shake-btn');
+const resultNumEl  = document.getElementById('result-num');
+const diceHitEl    = document.getElementById('dice-hit');
+const diceHintEl   = document.getElementById('dice-hint');
+const diceFallbackEl = document.getElementById('dice-fallback');
+const fbPipsEl     = document.getElementById('fb-pips');
+const cellTipEl    = document.getElementById('cell-tip');
+const toastStack   = document.getElementById('toast-stack');
+const cellModalCard = cellModal.querySelector('.modal');
+
+/* 联机 DOM */
+const netBtn       = document.getElementById('net-btn');
+const netBtnText   = document.getElementById('net-btn-text');
+const netModal     = document.getElementById('net-modal');
+const netCloseBtn  = document.getElementById('net-close');
+const netConnectedPanel = document.getElementById('net-connected-panel');
+const netLandingPanel   = document.getElementById('net-landing-panel');
+const netStatusEl  = document.getElementById('net-status');
+const netInfoEl    = document.getElementById('net-info');
+const netLeaveBtn  = document.getElementById('net-leave');
+const netHostStartBtn  = document.getElementById('net-host-start');
+const netSearchBtn     = document.getElementById('net-search-btn');
+const netHomeActions   = document.getElementById('net-home-actions');
+const netSearchWrap    = document.getElementById('net-search-wrap');
+const netSearchRefresh = document.getElementById('net-search-refresh');
+const netSearchStop    = document.getElementById('net-search-stop');
+const netSearchHintEl  = document.getElementById('net-search-hint');
+const netRoomListEl    = document.getElementById('net-room-list');
+const netJoiningPanel  = document.getElementById('net-joining-panel');
+const netJoiningText   = document.getElementById('net-joining-text');
+const netMsgEl     = document.getElementById('net-msg');
+
+/* =========================================================
+   6. 棋盘构建与布局
+   ========================================================= */
+const cellEls = [];
+
+function buildBoard() {
+  cellEls.length = 0;
+  boardEl.querySelectorAll('.cell').forEach(el => el.remove());
+
+  for (let i = 0; i < cellCount; i++) {
+    const el = document.createElement('div');
+    el.className = 'cell';
+    el.innerHTML = `<span class="num">${i + 1}</span><div class="tokens"></div>`;
+    el.addEventListener('click', () => {
+      playClickSound();
+      hideCellTip();
+      openInfoModal(i);
+    });
+    el.addEventListener('pointerenter', () => showCellTip(i));
+    el.addEventListener('pointerleave', hideCellTip);
+    boardEl.appendChild(el);
+    cellEls.push(el);
+    setCellTitle(i);
+  }
+}
+
+function setCellTitle(i) {
+  const el = cellEls[i];
+  if (!el || !cells[i]) return;
+  const label = `${i + 1}. ${cells[i].title || '未命名'}`;
+  el.dataset.title = label;
+  el.setAttribute('aria-label', label);
+}
+
+function showCellTip(i) {
+  const el = cellEls[i];
+  if (!el || !cellTipEl || !cells[i]) return;
+  cellTipEl.innerHTML = `<b>${i + 1}</b>${escapeHtml(cells[i].title || '未命名')}`;
+  const left = parseFloat(el.style.left) || 0;
+  const top = parseFloat(el.style.top) || 0;
+  const cellSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell-size')) || 40;
+  cellTipEl.style.left = left + 'px';
+  cellTipEl.style.top = (top - cellSize * 0.72) + 'px';
+  cellTipEl.classList.add('show');
+}
+
+function hideCellTip() {
+  if (cellTipEl) cellTipEl.classList.remove('show');
+}
+
+function layoutBoard() {
+  const rect = boardStage.getBoundingClientRect();
+  const size = Math.max(300, Math.min(rect.width - 24, rect.height - 24, 860));
+  boardEl.style.width = size + 'px';
+  boardEl.style.height = size + 'px';
+
+  const R = size * 0.415;
+  const spacing = (2 * Math.PI * R) / cellCount;
+  const baseMaxCell = cellCount <= 6 ? 100 : cellCount <= 18 ? 80 : 66;
+  // 同时限制格子不超出棋盘边缘，避免小屏下大格子被裁切或压到顶部提示
+  const edgeLimit = Math.max(24, (size * 0.5 - R - 2) * 2);
+  const cellSize = clamp(spacing * 0.90, 24, Math.min(baseMaxCell, edgeLimit));
+  document.documentElement.style.setProperty('--cell-size', cellSize + 'px');
+
+  for (let i = 0; i < cellCount; i++) {
+    const angle = (-90 + i * (360 / cellCount)) * Math.PI / 180;
+    const x = size / 2 + R * Math.cos(angle);
+    const y = size / 2 + R * Math.sin(angle);
+    cellEls[i].style.left = x + 'px';
+    cellEls[i].style.top  = y + 'px';
+  }
+
+  resizeRenderer();
+  if (THREE) {
+    calculate3DPositions();
+    syncPlayerMeshes({ rebuild: true, instant: true });
+  }
+  updateDiceAnchor();
+  updatePlayerLabels();
+  updateTurnRing({ instant: true });
+}
+
+let layoutScheduled = false;
+function scheduleLayout() {
+  if (layoutScheduled) return;
+  layoutScheduled = true;
+  requestAnimationFrame(() => { layoutScheduled = false; layoutBoard(); });
+}
+
+/* =========================================================
+   7. Three.js 3D 场景（白底黑点圆角骰子 + 棋子）
+   ========================================================= */
+let renderer = null, scene = null, camera = null;
+let diceMesh = null;
+let contactShadow = null;
+let roll = null;
+let clockLast = performance.now();
+
+let playerMeshes = [];
+let cell3DPositions = [];
+let baseUnit = 1.0;
+
+/* 画透明背景的黑色点数贴图 */
+/* 常见中式骰子：1 点和 4 点为红点，其余为黑点 */
+const RED_PIP_FACES = new Set([1, 4]);
+
+function makePipTexture(value) {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, S, S);
+
+  const layouts = {
+    1: [[.5, .5]],
+    2: [[.30, .30], [.70, .70]],
+    3: [[.29, .29], [.5, .5], [.71, .71]],
+    4: [[.30, .30], [.70, .30], [.30, .70], [.70, .70]],
+    5: [[.29, .29], [.71, .29], [.5, .5], [.29, .71], [.71, .71]],
+    6: [[.30, .25], [.70, .25], [.30, .5], [.70, .5], [.30, .75], [.70, .75]]
+  };
+
+  const dots = layouts[value] || layouts[1];
+  const r = S * 0.10;
+  const isRed = RED_PIP_FACES.has(value);
+
+  dots.forEach(([px, py]) => {
+    const cx = px * S;
+    const cy = py * S;
+
+    // 奶油白描边：在亮面和阴影面都能把点数托出来，像贴上去的糖果扣
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.17, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 240, 223, .85)';
+    ctx.fill();
+
+    const g = ctx.createRadialGradient(
+      cx - r * .26, cy - r * .30, r * .08,
+      cx, cy, r
+    );
+
+    if (isRed) {
+      g.addColorStop(0, '#ffd7e2');
+      g.addColorStop(0.34, '#ff628f');
+      g.addColorStop(0.74, '#e93d70');
+      g.addColorStop(1, '#bd1f52');
+    } else {
+      g.addColorStop(0, '#a86b7d');
+      g.addColorStop(0.34, '#5a2e3a');
+      g.addColorStop(0.74, '#3d1d27');
+      g.addColorStop(1, '#281018');
+    }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // 左上角小高光，让点数像一颗凸起的软糖
+    ctx.beginPath();
+    ctx.arc(cx - r * .30, cy - r * .34, r * .20, 0, Math.PI * 2);
+    ctx.fillStyle = isRed
+      ? 'rgba(255, 248, 251, .55)'
+      : 'rgba(255, 244, 247, .38)';
+    ctx.fill();
+
+    // 边缘柔光，避免小点看起来太硬
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * .96, 0, Math.PI * 2);
+    ctx.strokeStyle = isRed
+      ? 'rgba(255, 200, 216, .22)'
+      : 'rgba(255, 226, 234, .16)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** 让指定点数面正对镜头（带一点仰角），并保持骰子正放、不歪成菱形 */
+function faceUpQuaternion(value) {
+  const normals = {
+    1: new THREE.Vector3(0, 1, 0),
+    2: new THREE.Vector3(0, 0, 1),
+    3: new THREE.Vector3(1, 0, 0),
+    4: new THREE.Vector3(-1, 0, 0),
+    5: new THREE.Vector3(0, 0, -1),
+    6: new THREE.Vector3(0, -1, 0)
+  };
+  // 每个面自身的“上方向”，用来消掉 setFromUnitVectors 带来的面内旋转
+  const faceUps = {
+    1: new THREE.Vector3(0, 0, 1),
+    2: new THREE.Vector3(0, 1, 0),
+    3: new THREE.Vector3(0, 1, 0),
+    4: new THREE.Vector3(0, 1, 0),
+    5: new THREE.Vector3(0, 1, 0),
+    6: new THREE.Vector3(0, 0, 1)
+  };
+  // 相机位于 (0, 18, 18)，朝原点看；
+  // 让点数面法线尽量指向相机方向，同时保留一点点仰角。
+  const targetDir = new THREE.Vector3(0, 0.45, 0.89).normalize();
+  const q0 = new THREE.Quaternion().setFromUnitVectors(normals[value], targetDir);
+
+  // 把面的“上方向”转到目标朝向，再绕视线轴补一个旋转，让骰子边线水平/垂直
+  const up = faceUps[value].clone().applyQuaternion(q0);
+  up.addScaledVector(targetDir, -up.dot(targetDir)).normalize();
+  const upTarget = new THREE.Vector3(0, 1, 0)
+    .addScaledVector(targetDir, -targetDir.y)
+    .normalize();
+  const cross = new THREE.Vector3().crossVectors(up, upTarget);
+  const angle = Math.atan2(cross.dot(targetDir), up.dot(upTarget));
+  return new THREE.Quaternion().setFromAxisAngle(targetDir, angle).multiply(q0);
+}
+
+function makeContactShadowTexture() {
+  const S = 128;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, S, S);
+
+  const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.04, S / 2, S / 2, S * 0.5);
+  g.addColorStop(0, 'rgba(0,0,0,0.55)');
+  g.addColorStop(0.45, 'rgba(0,0,0,0.26)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function addDiceFacePlane(group, value, pos, rot) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: makePipTexture(value),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.06), mat);
+  plane.position.set(pos[0], pos[1], pos[2]);
+  plane.rotation.set(rot[0], rot[1], rot[2]);
+  plane.renderOrder = 2;
+  group.add(plane);
+}
+
+function initThree() {
+  if (!THREE) {
+    boardEl.classList.add('no-3d');
+    return;
+  }
+
+  renderer = new THREE.WebGLRenderer({
+    canvas: diceCanvas,
+    antialias: true,
+    alpha: true
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  scene = new THREE.Scene();
+
+  camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+  camera.position.set(0, 18, 18);
+  camera.lookAt(0, 0, 0);
+
+  // 灯光：白骰子保留明暗体积，不直接过曝
+  scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+
+  const key = new THREE.DirectionalLight(0xffffff, 1.8);
+  key.position.set(5, 15, 10);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 40;
+  key.shadow.camera.left = -8;
+  key.shadow.camera.right = 8;
+  key.shadow.camera.top = 8;
+  key.shadow.camera.bottom = -8;
+  key.shadow.bias = -0.0005;
+  key.shadow.camera.updateProjectionMatrix();
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(0xffd7e6, 0.65);
+  fill.position.set(-5, 5, -10);
+  scene.add(fill);
+
+  // 正面柔光：让奶油白和菌柄在阴影里不发灰
+  const frontFill = new THREE.DirectionalLight(0xfff3f7, 0.7);
+  frontFill.position.set(0, 3, 18);
+  scene.add(frontFill);
+
+  // 接收真实投影的地面
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 24),
+    new THREE.ShadowMaterial({ opacity: 0.18 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0;
+  ground.receiveShadow = true;
+  ground.renderOrder = 0;
+  scene.add(ground);
+
+  // 接触阴影（假阴影，增强落地感）
+  contactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({
+      map: makeContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.46
+    })
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.012;
+  contactShadow.renderOrder = 1;
+  scene.add(contactShadow);
+
+  // ================= 骰子 =================
+  diceMesh = new THREE.Group();
+
+  const bodyGeo = RoundedBoxGeometry
+    ? new RoundedBoxGeometry(1.5, 1.5, 1.5, 7, 0.18)
+    : new THREE.BoxGeometry(1.5, 1.5, 1.5);
+
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfff0df,
+    roughness: 0.42,
+    metalness: 0.0,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.55,
+    sheen: 0.35,
+    sheenColor: new THREE.Color(0xffd7e4),
+    emissive: 0xffdfc4,
+    emissiveIntensity: 0.15
+  });
+
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.castShadow = true;
+  body.receiveShadow = false;
+  diceMesh.add(body);
+
+  // 深灰细轮廓：让白骰子从浅粉背景中分离
+  const outlineMat = new THREE.MeshBasicMaterial({
+    color: 0x9c7b86,
+    side: THREE.BackSide,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false
+  });
+  const outline = new THREE.Mesh(bodyGeo, outlineMat);
+  outline.scale.setScalar(1.028);
+  outline.renderOrder = 1;
+  diceMesh.add(outline);
+
+  // 六面黑点贴片
+  const eps = 0.006;
+  // +X = 3, -X = 4, +Y = 1, -Y = 6, +Z = 2, -Z = 5
+  addDiceFacePlane(diceMesh, 3, [ 0.75 + eps, 0, 0], [0,  Math.PI / 2, 0]);
+  addDiceFacePlane(diceMesh, 4, [-0.75 - eps, 0, 0], [0, -Math.PI / 2, 0]);
+  addDiceFacePlane(diceMesh, 1, [0,  0.75 + eps, 0], [-Math.PI / 2, 0, 0]);
+  addDiceFacePlane(diceMesh, 6, [0, -0.75 - eps, 0], [ Math.PI / 2, 0, 0]);
+  addDiceFacePlane(diceMesh, 2, [0, 0,  0.75 + eps], [0, 0, 0]);
+  addDiceFacePlane(diceMesh, 5, [0, 0, -0.75 - eps], [0, Math.PI, 0]);
+
+  diceMesh.position.set(0, 0.85, 0);
+  scene.add(diceMesh);
+
+  resizeRenderer();
+  requestAnimationFrame(animateLoop);
+}
+
+function resizeRenderer() {
+  if (!renderer || !camera) return;
+  const w = boardEl.clientWidth;
+  const h = boardEl.clientHeight;
+  if (w < 4 || h < 4) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function calculate3DPositions() {
+  if (!renderer || !camera) return;
+  const boardRect = boardEl.getBoundingClientRect();
+  const w = boardRect.width;
+  const h = boardRect.height;
+  if (w < 4 || h < 4) return;
+
+  cell3DPositions = [];
+  const raycaster = new THREE.Raycaster();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  cellEls.forEach(el => {
+    const rect = el.getBoundingClientRect();
+    const screenX = rect.left - boardRect.left + rect.width / 2;
+    const screenY = rect.top - boardRect.top + rect.height / 2;
+
+    const ndcX = (screenX / w) * 2 - 1;
+    const ndcY = -(screenY / h) * 2 + 1;
+
+    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    const target = new THREE.Vector3();
+
+    if (raycaster.ray.intersectPlane(plane, target)) {
+      cell3DPositions.push(target.clone());
+    } else {
+      cell3DPositions.push(new THREE.Vector3(0, 0, 0));
+    }
+  });
+
+  if (cell3DPositions.length > 1) {
+    let totalDist = 0;
+    for (let i = 0; i < cell3DPositions.length; i++) {
+      const nextIdx = (i + 1) % cell3DPositions.length;
+      totalDist += cell3DPositions[i].distanceTo(cell3DPositions[nextIdx]);
+    }
+    // 以 36 格的间距为基准，切换格子数量时保持棋子与骰子的绝对大小稳定
+    baseUnit = totalDist / TOTAL_CELLS;
+
+    if (diceMesh) {
+      const targetSize = baseUnit * DICE_SCALE_FACTOR;
+      diceMesh.userData.baseScale = targetSize / 1.5;
+      diceMesh.scale.setScalar(diceMesh.userData.baseScale);
+      diceMesh.position.y = baseUnit * DICE_HALF_FACTOR;
+    }
+  }
+}
+
+const _pickV = { v: null, ray: null };
+function hitTestDice(clientX, clientY) {
+  if (!THREE || !diceMesh || !camera) return false;
+  const boardRect = boardEl.getBoundingClientRect();
+  const w = boardRect.width;
+  const h = boardRect.height;
+  if (w < 4 || h < 4) return false;
+
+  if (!_pickV.v) {
+    _pickV.v = new THREE.Vector2();
+    _pickV.ray = new THREE.Raycaster();
+  }
+
+  const ndcX = ((clientX - boardRect.left) / w) * 2 - 1;
+  const ndcY = -((clientY - boardRect.top) / h) * 2 + 1;
+  _pickV.ray.setFromCamera(_pickV.v.set(ndcX, ndcY), camera);
+  return _pickV.ray.intersectObject(diceMesh, true).length > 0;
+}
+
+const _anchorV = { v: null, corners: null };
+function updateDiceAnchor() {
+  if (!THREE || !diceMesh || !camera) return;
+  const boardRect = boardEl.getBoundingClientRect();
+  const w = boardRect.width;
+  const h = boardRect.height;
+  if (w < 4 || h < 4) return;
+
+  if (!_anchorV.v) {
+    _anchorV.v = new THREE.Vector3();
+    _anchorV.corners = [];
+    for (let i = 0; i < 8; i++) {
+      _anchorV.corners.push(new THREE.Vector3(
+        (i & 1) ? 0.78 : -0.78,
+        (i & 2) ? 0.78 : -0.78,
+        (i & 4) ? 0.78 : -0.78
+      ));
+    }
+  }
+
+  const scale = diceMesh.userData.baseScale || diceMesh.scale.x || 1;
+  const q = diceMesh.quaternion;
+  const u = baseUnit || 1;
+  const restY = u * DICE_HALF_FACTOR;
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const v = _anchorV.v;
+  for (let i = 0; i < 8; i++) {
+    const c = _anchorV.corners[i];
+    v.set(c.x * scale, c.y * scale, c.z * scale);
+    v.applyQuaternion(q);
+    v.y += restY;
+    v.project(camera);
+    const sx = (v.x * 0.5 + 0.5) * w;
+    const sy = (-v.y * 0.5 + 0.5) * h;
+    if (sx < minX) minX = sx;
+    if (sx > maxX) maxX = sx;
+    if (sy < minY) minY = sy;
+    if (sy > maxY) maxY = sy;
+  }
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  diceHitEl.style.left = cx + 'px';
+  diceHitEl.style.top = cy + 'px';
+  diceHitEl.style.width = (maxX - minX + 16) + 'px';
+  diceHitEl.style.height = (maxY - minY + 16) + 'px';
+
+  diceResultEl.style.left = cx + 'px';
+  diceResultEl.style.top = (maxY + h * 0.03) + 'px';
+
+  diceHintEl.style.left = cx + 'px';
+  diceHintEl.style.top = (maxY + h * 0.03 + 52) + 'px';
+}
+
+/* =========================================================
+   8. 玩家渲染与状态同步
+   ========================================================= */
+let playerLabelEls = [];
+let _labelProjection = null;
+
+function createPlayerLabels() {
+  if (!playerLabelsEl) return;
+  playerLabelsEl.innerHTML = '';
+  playerLabelEls = players.map((p) => {
+    const el = document.createElement('div');
+    el.className = 'player-label';
+    el.textContent = p.name;
+    el.style.borderColor = p.color;
+    playerLabelsEl.appendChild(el);
+    return el;
+  });
+  refreshPlayerLabels();
+}
+
+function refreshPlayerLabels() {
+  if (!playerLabelsEl) return;
+  if (playerLabelEls.length !== players.length) {
+    createPlayerLabels();
+    return;
+  }
+  players.forEach((p, i) => {
+    const el = playerLabelEls[i];
+    if (!el) return;
+    el.textContent = p.name;
+    el.style.borderColor = p.color;
+    el.classList.toggle('is-current', i === currentPlayer);
+  });
+  playerLabelsEl.classList.toggle('hidden', !showPlayerLabels);
+  if (showPlayerLabels) updatePlayerLabels();
+}
+
+function hexToRgbTriplet(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '255, 77, 148';
+  const n = parseInt(m[1], 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
+
+/* 当前回合光圈：滑到下方玩家胶囊上并闪烁 */
+let turnRingShown = false;
+
+function scrollActivePlayerIntoView(row) {
+  if (!row || REDUCED_MOTION) return;
+  const st = getComputedStyle(playerListEl);
+  if (st.flexDirection === 'row' && playerListEl.scrollWidth > playerListEl.clientWidth + 1) {
+    const target = row.offsetLeft - (playerListEl.clientWidth - row.offsetWidth) / 2;
+    playerListEl.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+  }
+}
+
+function updateTurnRing(opts = {}) {
+  if (!turnRingEl || !playerListEl) return;
+  const rows = playerListEl.querySelectorAll('.player-row');
+  const row = rows[currentPlayer];
+  const p = players[currentPlayer];
+  if (!row || !p) {
+    turnRingEl.classList.remove('ready');
+    turnRingShown = false;
+    return;
+  }
+
+  const rgb = hexToRgbTriplet(p.color);
+  turnRingEl.style.setProperty('--ring-color', p.color);
+  turnRingEl.style.setProperty('--ring-rgb', rgb);
+
+  const x = row.offsetLeft;
+  const y = row.offsetTop;
+  const w = row.offsetWidth;
+  const h = row.offsetHeight;
+  const instant = !!opts.instant || !turnRingShown || REDUCED_MOTION;
+
+  if (instant) turnRingEl.style.transition = 'none';
+  turnRingEl.style.left = x + 'px';
+  turnRingEl.style.top = y + 'px';
+  turnRingEl.style.width = w + 'px';
+  turnRingEl.style.height = h + 'px';
+  if (instant) {
+    void turnRingEl.offsetWidth;
+    turnRingEl.style.transition = '';
+  }
+
+  turnRingEl.classList.add('ready');
+  turnRingShown = true;
+
+  if (opts.flash && !REDUCED_MOTION) {
+    turnRingEl.classList.remove('flash');
+    void turnRingEl.offsetWidth;
+    turnRingEl.classList.add('flash');
+  }
+  if (opts.scroll) scrollActivePlayerIntoView(row);
+}
+
+function updatePlayerLabels() {
+  if (!playerLabelsEl || !showPlayerLabels) return;
+  if (playerLabelEls.length !== players.length) {
+    createPlayerLabels();
+    return;
+  }
+
+  const w = boardEl.clientWidth;
+  const h = boardEl.clientHeight;
+  if (w < 4 || h < 4) return;
+
+  const u = baseUnit || 1;
+  const stackCount = {};
+
+  players.forEach((p, i) => {
+    const el = playerLabelEls[i];
+    if (!el) return;
+
+    let sx = null, sy = null;
+
+    if (THREE && camera && playerMeshes[i]) {
+      if (!_labelProjection) _labelProjection = new THREE.Vector3();
+      const mesh = playerMeshes[i];
+      const tokenScale = mesh.userData.sizeScale || 1;
+      _labelProjection.set(
+        mesh.position.x,
+        mesh.position.y + u * 0.62 * tokenScale,
+        mesh.position.z
+      );
+      _labelProjection.project(camera);
+      sx = (_labelProjection.x * 0.5 + 0.5) * w;
+      sy = (-_labelProjection.y * 0.5 + 0.5) * h;
+    } else {
+      const cellEl = cellEls[p.pos];
+      if (!cellEl) return;
+      const cellSize = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--cell-size')
+      ) || 40;
+      sx = parseFloat(cellEl.style.left) || 0;
+      sy = (parseFloat(cellEl.style.top) || 0) - cellSize * 0.9;
+    }
+
+    if (sx === null) return;
+
+    const stackN = stackCount[p.pos] = (stackCount[p.pos] || 0) + 1;
+    if (stackN > 1) {
+      const k = stackN - 1;
+      const dir = k % 2 === 1 ? 1 : -1;
+      const step = Math.ceil(k / 2);
+      sx += dir * step * 68;
+      sy -= Math.min(k, 2) * 9;
+    }
+
+    const half = 42;
+    const left = clamp(sx, half, Math.max(half, w - half));
+    const top = clamp(sy - 4, 16, Math.max(16, h - 6));
+
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+  });
+}
+
+function renderPlayerList(opts = {}) {
+  playerListEl.querySelectorAll('.player-row').forEach(el => el.remove());
+  players.forEach((p, i) => {
+    const row = document.createElement('div');
+    row.className = 'player-row' + (i === currentPlayer ? ' current' : '');
+    row.style.setProperty('--player-color', p.color);
+    row.style.setProperty('--player-rgb', hexToRgbTriplet(p.color));
+    const isMe = (netMode === 'guest' && p.id === myPlayerId) ||
+                 (netMode === 'host' && p.id === hostPlayerId);
+    row.innerHTML = `
+      <label class="player-color" style="background:${p.color}">
+        <input type="color" value="${p.color}" data-i="${i}" />
+      </label>
+      <input class="player-name" value="${escapeHtml(p.name)}" data-i="${i}" maxlength="10" />
+      ${isMe ? '<span class="you-tag">你</span>' : ''}
+      <span class="pos-badge">${p.pos + 1}</span>
+      ${players.length > 2 ? `<button class="del-btn" data-i="${i}" title="移除">×</button>` : ''}
+    `;
+    playerListEl.appendChild(row);
+  });
+
+  const rows = playerListEl.querySelectorAll('.player-row');
+  if (opts.justAdded != null && rows[opts.justAdded]) {
+    rows[opts.justAdded].classList.add('just-added');
+  }
+
+  playerListEl.querySelectorAll('input[type="color"]').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      const i = +e.target.dataset.i;
+      if (netMode === 'guest') return;
+      players[i].color = e.target.value;
+      e.target.parentElement.style.background = e.target.value;
+      syncPlayerMeshes();
+      updateTurnUI();
+      refreshPlayerLabels();
+      if (netMode === 'host') scheduleNetStateBroadcast();
+    });
+  });
+
+  playerListEl.querySelectorAll('.player-name').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      if (netMode === 'guest') return;
+      players[+e.target.dataset.i].name = e.target.value || '玩家';
+      updateTurnUI();
+      refreshPlayerLabels();
+      if (netMode === 'host') scheduleNetStateBroadcast();
+    });
+  });
+
+  playerListEl.querySelectorAll('.del-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      if (players.length <= 2) return;
+      if (netMode === 'guest') return;
+      playClickSound();
+      const rowEl = e.currentTarget.closest('.player-row');
+      const removeId = players[+e.currentTarget.dataset.i].id;
+
+      if (netMode === 'host') {
+        if (removeId === hostPlayerId) {
+          showToast('不能移除房主自己的玩家');
+          return;
+        }
+        if (peers.some(pr => pr.connected && pr.playerId === removeId)) {
+          showToast('该玩家正在联机中，无法移除');
+          return;
+        }
+      }
+
+      const finish = () => {
+        const idx = players.findIndex(p => p.id === removeId);
+        if (idx < 0) return;
+        players.splice(idx, 1);
+        if (currentPlayer >= players.length) currentPlayer = 0;
+        renderPlayerList();
+        syncPlayerMeshes();
+        updateTurnUI();
+        updateActiveCell();
+        if (netMode === 'host') scheduleNetStateBroadcast();
+      };
+
+      if (rowEl && !REDUCED_MOTION) {
+        rowEl.style.pointerEvents = 'none';
+        rowEl.classList.add('removing');
+        setTimeout(finish, 200);
+      } else {
+        finish();
+      }
+    });
+  });
+
+  createPlayerLabels();
+}
+
+function refreshPlayerStates() {
+  playerListEl.querySelectorAll('.player-row').forEach((row, i) => {
+    const p = players[i];
+    if (!p) return;
+    const isCur = i === currentPlayer;
+    const wasCur = row.classList.contains('current');
+    row.classList.toggle('current', isCur);
+    row.style.setProperty('--player-color', p.color);
+    row.style.setProperty('--player-rgb', hexToRgbTriplet(p.color));
+    const badge = row.querySelector('.pos-badge');
+    if (badge) badge.textContent = p.pos + 1;
+    if (isCur && !wasCur) {
+      row.classList.remove('turn-flash');
+      void row.offsetWidth;
+      row.classList.add('turn-flash');
+    } else if (!isCur) {
+      row.classList.remove('turn-flash');
+    }
+  });
+}
+
+let lastTurnIndex = null;
+
+function updateTurnUI() {
+  const p = players[currentPlayer];
+  if (!p) { turnNameEl.textContent = '—'; return; }
+
+  const switched = lastTurnIndex !== currentPlayer;
+  lastTurnIndex = currentPlayer;
+
+  turnNameEl.textContent = p.name;
+  turnNameEl.style.color = p.color;
+  if (turnDotEl) {
+    turnDotEl.style.color = p.color;
+    turnDotEl.style.setProperty('--dot-rgb', hexToRgbTriplet(p.color));
+  }
+
+  if (switched && !REDUCED_MOTION) {
+    turnNameEl.classList.remove('swap');
+    void turnNameEl.offsetWidth;
+    turnNameEl.classList.add('swap');
+    if (turnBoxEl) {
+      turnBoxEl.classList.remove('pulse');
+      void turnBoxEl.offsetWidth;
+      turnBoxEl.classList.add('pulse');
+    }
+  } else if (switched) {
+    turnNameEl.classList.remove('swap');
+    if (turnBoxEl) turnBoxEl.classList.remove('pulse');
+  }
+
+  refreshPlayerStates();
+  syncPlayerMeshes();
+  refreshPlayerLabels();
+  updateTurnRing({ flash: switched, scroll: switched });
+}
+
+function disposeGroup(group) {
+  group.traverse(obj => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+      else obj.material.dispose();
+    }
+  });
+}
+
+function addRing(group, u, color) {
+  // 白色底盘：保证粉色玩家站在粉色格子上时也能看清
+  let base = group.getObjectByName('highlightRingBase');
+  if (!base) {
+    const baseGeo = new THREE.RingGeometry(u * 0.24, u * 0.315, 64);
+    const baseMat = new THREE.MeshBasicMaterial({
+      color: 0xfffdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false
+    });
+    base = new THREE.Mesh(baseGeo, baseMat);
+    base.rotation.x = -Math.PI / 2;
+    base.position.y = u * 0.008;
+    base.name = 'highlightRingBase';
+    base.renderOrder = 1;
+    group.add(base);
+  }
+
+  let ring = group.getObjectByName('highlightRing');
+  if (!ring) {
+    const ringGeo = new THREE.RingGeometry(u * 0.265, u * 0.30, 64);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(0.55),
+      side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false
+    });
+    ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = u * 0.014;
+    ring.name = 'highlightRing';
+    ring.renderOrder = 2;
+    group.add(ring);
+  } else {
+    // 用玩家色的深色版本，既保留颜色关联，又能在粉色格子和白色格子上都看清
+    ring.material.color.copy(new THREE.Color(color).multiplyScalar(0.55));
+  }
+
+  // 外层柔光晕，跟随玩家颜色，和主环一起呼吸
+  let halo = group.getObjectByName('highlightHalo');
+  if (!halo) {
+    const haloGeo = new THREE.RingGeometry(u * 0.22, u * 0.34, 64);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color, side: THREE.DoubleSide, transparent: true, opacity: 0.16,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = u * 0.006;
+    halo.name = 'highlightHalo';
+    group.add(halo);
+  }
+  halo.material.color.copy(new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35));
+}
+
+function removeRing(group) {
+  ['highlightRingBase', 'highlightRing', 'highlightHalo'].forEach(name => {
+    const obj = group.getObjectByName(name);
+    if (!obj) return;
+    group.remove(obj);
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) obj.material.dispose();
+  });
+}
+
+function createPlayerMesh(p, u) {
+  const group = new THREE.Group();
+
+  // 保留原来的棋子造型：圆柱底座 + 圆球，只把材质换成软胶玩具风
+  const baseGeo = new THREE.CylinderGeometry(u * 0.18, u * 0.22, u * 0.15, 32);
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(p.color).lerp(new THREE.Color(0xffffff), 0.18),
+    roughness: 0.42,
+    metalness: 0.03,
+    emissive: new THREE.Color(p.color),
+    emissiveIntensity: 0.08
+  });
+  const base = new THREE.Mesh(baseGeo, baseMat);
+  base.position.y = u * 0.075;
+  group.add(base);
+
+  const ballGeo = new THREE.SphereGeometry(u * 0.16, 32, 32);
+  const ballMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(p.color).lerp(new THREE.Color(0xffffff), 0.18),
+    roughness: 0.26,
+    metalness: 0.02,
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.3,
+    sheen: 0.4,
+    sheenColor: new THREE.Color(0xffffff),
+    emissive: new THREE.Color(p.color),
+    emissiveIntensity: 0.12
+  });
+  const ball = new THREE.Mesh(ballGeo, ballMat);
+  ball.position.y = u * 0.32;
+  group.add(ball);
+
+  group.userData = {
+    color: p.color,
+    baseMat,
+    ballMat,
+    u,
+    targetPos: null,
+    jump: null,
+    squashT: 0,
+    vanishT: 0,
+    vanishDur: 0.24,
+    growT: null,
+    phase: Math.random() * Math.PI * 2
+  };
+
+  return group;
+}
+
+const GROW_DUR = 0.42;
+
+function syncPlayerMeshes(opts = {}) {
+  const rebuildAll = !!opts.rebuild;
+  const instant = !!opts.instant;
+
+  if (!THREE || !scene) {
+    cellEls.forEach(el => {
+      const t = el.querySelector('.tokens');
+      if (t) t.innerHTML = '';
+    });
+    players.forEach(p => {
+      const cellEl = cellEls[p.pos];
+      if (!cellEl) return;
+      const dot = document.createElement('div');
+      dot.className = 'token' + (p === players[currentPlayer] ? ' is-current' : '');
+      dot.style.background = p.color;
+      dot.title = p.name;
+      cellEl.querySelector('.tokens').appendChild(dot);
+    });
+    document.querySelectorAll('.tokens').forEach(el => el.style.display = '');
+    updatePlayerLabels();
+    return;
+  }
+
+  document.querySelectorAll('.tokens').forEach(el => el.style.display = 'none');
+
+  const u = baseUnit || 1.0;
+
+  let rebuild = rebuildAll;
+  if (rebuild && playerMeshes.length) {
+    const prevU = playerMeshes[0].userData.u || u;
+    if (Math.abs(prevU - u) / Math.max(u, 1e-6) < 0.02) rebuild = false;
+  }
+
+  if (rebuild) {
+    playerMeshes.forEach(g => { scene.remove(g); disposeGroup(g); });
+    playerMeshes = [];
+  } else {
+    while (playerMeshes.length > players.length) {
+      const g = playerMeshes.pop();
+      scene.remove(g);
+      disposeGroup(g);
+    }
+  }
+
+  const cellCounts = {};
+  players.forEach(p => {
+    cellCounts[p.pos] = (cellCounts[p.pos] || 0) + 1;
+  });
+  const currentCounts = {};
+
+  players.forEach((p, i) => {
+    const basePos = cell3DPositions[p.pos] || new THREE.Vector3(0, 0, 0);
+    const idxInCell = currentCounts[p.pos] || 0;
+    currentCounts[p.pos] = idxInCell + 1;
+
+    const totalInCell = cellCounts[p.pos];
+    let offsetX = 0, offsetZ = 0;
+    if (totalInCell > 1) {
+      const angle = (idxInCell / totalInCell) * Math.PI * 2;
+      const radius = u * 0.4;
+      offsetX = Math.cos(angle) * radius;
+      offsetZ = Math.sin(angle) * radius;
+    }
+
+    const target = new THREE.Vector3(basePos.x + offsetX, 0, basePos.z + offsetZ);
+
+    let group = playerMeshes[i];
+    if (!group) {
+      group = createPlayerMesh(p, u);
+      group.position.copy(target);
+      group.userData.targetPos = target.clone();
+      if (!instant) group.userData.growT = 0;
+      scene.add(group);
+      playerMeshes[i] = group;
+    } else {
+      const ud = group.userData;
+      if (ud.color !== p.color) {
+        ud.color = p.color;
+        const soft = new THREE.Color(p.color).lerp(new THREE.Color(0xffffff), 0.18);
+        ud.baseMat.color.copy(soft);
+        ud.baseMat.emissive.set(p.color);
+        ud.ballMat.color.copy(soft);
+        ud.ballMat.emissive.set(p.color);
+      }
+      const prev = ud.targetPos;
+      const moved = !prev || prev.distanceToSquared(target) > 1e-4;
+      if (moved) {
+        ud.targetPos = target.clone();
+        if (instant) {
+          group.position.x = target.x;
+          group.position.z = target.z;
+          ud.jump = null;
+        } else if (ud.vanishT > 0) {
+          ud.jump = null;
+        } else {
+          ud.jump = {
+            from: new THREE.Vector3(group.position.x, 0, group.position.z),
+            to: target.clone(),
+            t: 0,
+            dur: REDUCED_MOTION ? 0.12 : 0.2,
+            height: REDUCED_MOTION ? 0 : u * 0.62
+          };
+        }
+      }
+    }
+
+    if (i === currentPlayer) addRing(group, u, p.color);
+    else removeRing(group);
+  });
+
+  refreshPlayerLabels();
+}
+
+function updateActiveCell() {
+  cellEls.forEach(el => el.classList.remove('active'));
+  const p = players[currentPlayer];
+  if (p && cellEls[p.pos]) cellEls[p.pos].classList.add('active');
+}
+
+function pulseCell(i) {
+  const el = cellEls[i];
+  if (!el) return;
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+  setTimeout(() => el.classList.remove('pop'), 420);
+  rippleCell(i);
+}
+
+function rippleCell(i) {
+  const el = cellEls[i];
+  if (!el || REDUCED_MOTION) return;
+  const wave = document.createElement('span');
+  wave.className = 'cell-ripple';
+  el.appendChild(wave);
+  setTimeout(() => wave.remove(), 660);
+}
+
+function shakeBoard() {
+  if (REDUCED_MOTION) return;
+  boardEl.classList.remove('fx-shake');
+  void boardEl.offsetWidth;
+  boardEl.classList.add('fx-shake');
+  setTimeout(() => boardEl.classList.remove('fx-shake'), 420);
+}
+
+function sparkBurst() {
+  if (REDUCED_MOTION || !diceResultEl) return;
+  const cx = diceResultEl.offsetLeft;
+  const cy = diceResultEl.offsetTop - 4;
+  for (let i = 0; i < 12; i++) {
+    const s = document.createElement('span');
+    s.className = 'spark';
+    s.style.left = cx + 'px';
+    s.style.top = cy + 'px';
+    const ang = -Math.PI * (0.12 + Math.random() * 0.76);
+    const dist = 40 + Math.random() * 54;
+    s.style.setProperty('--dx', (Math.cos(ang) * dist).toFixed(1) + 'px');
+    s.style.setProperty('--dy', (Math.sin(ang) * dist).toFixed(1) + 'px');
+    s.style.animationDelay = (Math.random() * 0.08).toFixed(2) + 's';
+    boardEl.appendChild(s);
+    setTimeout(() => s.remove(), 1100);
+  }
+}
+
+function getDiceScreenCenter() {
+  const rect = boardEl.getBoundingClientRect();
+  if (THREE && diceMesh && camera) {
+    const v = new THREE.Vector3().copy(diceMesh.position).project(camera);
+    return {
+      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height
+    };
+  }
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+/* =========================================================
+   9. 渲染循环与动画
+   ========================================================= */
+function animateLoop(now) {
+  requestAnimationFrame(animateLoop);
+  const dt = Math.min((now - clockLast) / 1000, 0.05);
+  clockLast = now;
+
+  updateDiceAnimation(dt);
+  updateContactShadow();
+  updatePlayerAnimations(dt);
+  updateFxRings(dt);
+  updatePlayerLabels();
+
+  if (renderer && scene && camera) {
+    renderer.render(scene, camera);
+  }
+}
+
+function updateContactShadow() {
+  if (!contactShadow || !diceMesh) return;
+  const u = baseUnit || 1;
+  const restY = u * DICE_HALF_FACTOR;
+  const height = Math.max(0, diceMesh.position.y - restY);
+  const k = clamp(height / (u * 2.4), 0, 1);
+
+  const size = u * (2.0 + k * 1.0);
+  contactShadow.position.x = diceMesh.position.x;
+  contactShadow.position.z = diceMesh.position.z;
+  contactShadow.scale.set(size, size, 1);
+  contactShadow.material.opacity = 0.46 * (1 - k * 0.55);
+}
+
+let dicePressT = 0;
+const DICE_PRESS_DUR = 0.38;
+
+function pressDice() {
+  if (diceMesh) dicePressT = DICE_PRESS_DUR;
+  if (diceFallbackEl) {
+    diceFallbackEl.classList.remove('press');
+    void diceFallbackEl.offsetWidth;
+    diceFallbackEl.classList.add('press');
+  }
+}
+
+function updateDiceAnimation(dt) {
+  if (!diceMesh) return;
+  const u = baseUnit || 1.0;
+  const baseScale = diceMesh.userData.baseScale || diceMesh.scale.x || 1;
+
+  let squash = 1;
+  if (dicePressT > 0) {
+    dicePressT = Math.max(0, dicePressT - dt);
+    const pr = 1 - dicePressT / DICE_PRESS_DUR;
+    if (pr < 0.24) {
+      squash = 1 - 0.13 * (pr / 0.24);
+    } else {
+      const q = (pr - 0.24) / 0.76;
+      squash = 1 - 0.13 * Math.cos(q * Math.PI * 1.15) * Math.pow(1 - q, 2);
+    }
+  }
+
+  diceMesh.scale.set(
+    baseScale * (1 + (1 - squash) * 0.34),
+    baseScale * squash,
+    baseScale * (1 + (1 - squash) * 0.34)
+  );
+
+  if (!roll) {
+    const t = performance.now() / 1000;
+    diceMesh.position.y = u * DICE_HALF_FACTOR + Math.sin(t * 1.6) * u * 0.04;
+    return;
+  }
+
+  roll.t += dt;
+  const p = Math.min(roll.t / roll.duration, 1);
+
+  if (p < 0.64) {
+    const speed = roll.spinSpeed * Math.pow(1 - p, 1.45);
+    const dq = new THREE.Quaternion().setFromAxisAngle(roll.spinAxis, speed * dt);
+    roll.simQ.premultiply(dq).normalize();
+  }
+
+  const blend = smoothstep(0.40, 0.82, p);
+  diceMesh.quaternion.copy(roll.simQ).slerp(roll.targetQ, blend);
+
+  const bounce = Math.abs(Math.sin(p * Math.PI * 3)) * Math.pow(1 - p, 1.05) * u * 1.5;
+  diceMesh.position.y = u * DICE_HALF_FACTOR + bounce;
+
+  if (p >= 1) {
+    diceMesh.quaternion.copy(roll.targetQ);
+    diceMesh.position.y = u * DICE_HALF_FACTOR;
+    const r = roll;
+    roll = null;
+    r.resolve();
+  }
+}
+
+const fxRings = [];
+
+function spawnLandRing(pos, color) {
+  if (!THREE || !scene || REDUCED_MOTION) return;
+  const u = baseUnit || 1;
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(u * 0.24, u * 0.30, 40),
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(pos.x, u * 0.03, pos.z);
+  ring.userData.fxT = 0;
+  scene.add(ring);
+  fxRings.push(ring);
+}
+
+function updateFxRings(dt) {
+  if (!scene) return;
+  for (let i = fxRings.length - 1; i >= 0; i--) {
+    const ring = fxRings[i];
+    ring.userData.fxT += dt;
+    const p = ring.userData.fxT / 0.55;
+    if (p >= 1) {
+      scene.remove(ring);
+      ring.geometry.dispose();
+      ring.material.dispose();
+      fxRings.splice(i, 1);
+      continue;
+    }
+    ring.scale.setScalar(1 + p * 2.4);
+    ring.material.opacity = 0.9 * (1 - p) * (1 - p);
+  }
+}
+
+function updatePlayerAnimations(dt) {
+  const t = performance.now() / 1000;
+  const u = baseUnit || 1.0;
+
+  // 透视相机下，棋盘上方离镜头远、下方离镜头近；
+  // 按视深反比缩放棋子，让它在屏幕上的大小保持一致。
+  const camDir = camera.getWorldDirection(new THREE.Vector3());
+  const refDepth = camera.position.length();
+  const depthTmp = new THREE.Vector3();
+
+  playerMeshes.forEach(mesh => {
+    const ud = mesh.userData;
+
+    depthTmp.set(mesh.position.x, 0, mesh.position.z).sub(camera.position);
+    const depth = Math.max(1, camDir.dot(depthTmp));
+    // 透视在这个棋盘上不是严格 1/depth，按实测比例 0.65 次方做归一化
+    const sizeScale = Math.pow(depth / refDepth, 0.65);
+    ud.sizeScale = sizeScale;
+
+    if (ud.vanishT > 0) {
+      ud.vanishT -= dt;
+      const k = Math.max(0, ud.vanishT / ud.vanishDur);
+      mesh.scale.setScalar(Math.max(0.001, k) * sizeScale);
+      if (ud.vanishT <= 0) {
+        if (ud.targetPos) mesh.position.copy(ud.targetPos);
+        mesh.scale.setScalar(0.001);
+        ud.growT = 0;
+      }
+      return;
+    }
+
+    let growScale = 1;
+    if (ud.growT != null && ud.growT < GROW_DUR) {
+      ud.growT += dt;
+      const q = Math.min(1, ud.growT / GROW_DUR);
+      const c1 = 1.9, c3 = c1 + 1;
+      growScale = Math.max(0.001, 1 + c3 * Math.pow(q - 1, 3) + c1 * Math.pow(q - 1, 2));
+    }
+
+    if (ud.jump) {
+      const j = ud.jump;
+      j.t += dt;
+      const p = Math.min(1, j.t / j.dur);
+      const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      mesh.position.x = j.from.x + (j.to.x - j.from.x) * e;
+      mesh.position.z = j.from.z + (j.to.z - j.from.z) * e;
+      mesh.position.y = Math.sin(p * Math.PI) * j.height + Math.sin(t * 3 + ud.phase) * u * 0.03;
+      if (p >= 1) {
+        mesh.position.x = j.to.x;
+        mesh.position.z = j.to.z;
+        ud.jump = null;
+        ud.squashT = 0.3;
+        spawnLandRing(j.to, ud.color);
+      }
+    } else {
+      if (ud.targetPos) {
+        mesh.position.x += (ud.targetPos.x - mesh.position.x) * 0.12;
+        mesh.position.z += (ud.targetPos.z - mesh.position.z) * 0.12;
+      }
+      mesh.position.y = Math.sin(t * 3 + ud.phase) * u * 0.04;
+    }
+
+    let squashY = 1;
+    if (ud.squashT > 0) {
+      ud.squashT -= dt;
+      const q = 1 - Math.max(0, ud.squashT) / 0.3;
+      squashY = 1 - Math.sin(q * Math.PI) * 0.22;
+    }
+    mesh.scale.set(
+      growScale * (2 - squashY) * sizeScale,
+      growScale * squashY * sizeScale,
+      growScale * (2 - squashY) * sizeScale
+    );
+
+    const ring = mesh.getObjectByName('highlightRing');
+    if (ring) {
+      ring.rotation.z += 2.4 * dt;
+      ring.scale.setScalar(1 + Math.sin(t * 3.6) * 0.07);
+      ring.material.opacity = 0.84 + Math.sin(t * 3.6) * 0.10;
+      const base = mesh.getObjectByName('highlightRingBase');
+      if (base) {
+        base.rotation.z = ring.rotation.z;
+        base.scale.copy(ring.scale);
+        base.material.opacity = 0.66 + Math.sin(t * 3.6) * 0.10;
+      }
+      const halo = mesh.getObjectByName('highlightHalo');
+      if (halo) {
+        halo.scale.setScalar(1 + Math.sin(t * 2.6 + 0.9) * 0.055);
+        halo.material.opacity = 0.13 + (0.5 + 0.5 * Math.sin(t * 2.6 + 0.9)) * 0.07;
+      }
+    }
+    mesh.rotation.y += (ring ? 2.4 : 0.7) * dt;
+  });
+}
+
+function animateDiceRoll(value) {
+  if (!diceMesh) {
+    return new Promise(resolve => {
+      setTimeout(resolve, 500);
+    });
+  }
+
+  return new Promise(resolve => {
+    const axis = new THREE.Vector3(
+      Math.random() * 2 - 1,
+      Math.random() * 2 - 1,
+      Math.random() * 2 - 1
+    );
+    if (axis.lengthSq() < 0.01) axis.set(1, 0.4, 0.2);
+    axis.normalize();
+
+    roll = {
+      t: 0,
+      duration: REDUCED_MOTION ? 0.8 : 1.9,
+      simQ: diceMesh.quaternion.clone(),
+      targetQ: faceUpQuaternion(value),
+      spinAxis: axis,
+      spinSpeed: REDUCED_MOTION ? 5 : 15 + Math.random() * 9,
+      resolve
+    };
+  });
+}
+
+/* =========================================================
+   10. 2D 降级骰子点数
+   ========================================================= */
+const FALLBACK_PIP_SET = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8]
+};
+
+function initFallbackPips() {
+  if (!fbPipsEl) return;
+  fbPipsEl.innerHTML = '';
+  for (let i = 0; i < 9; i++) {
+    const cell = document.createElement('span');
+    cell.className = 'fb-cell';
+    fbPipsEl.appendChild(cell);
+  }
+  renderFallbackDice(5);
+}
+
+function renderFallbackDice(value) {
+  if (!fbPipsEl) return;
+  const set = FALLBACK_PIP_SET[value] || FALLBACK_PIP_SET[5];
+  const isRed = RED_PIP_FACES.has(value);
+  [...fbPipsEl.children].forEach((cell, i) => {
+    const on = set.includes(i);
+    cell.classList.toggle('on', on);
+    cell.classList.toggle('red', on && isRed);
+  });
+}
+
+/* =========================================================
+   11. 游戏流程
+   ========================================================= */
+function appendLogLine(html) {
+  const div = document.createElement('div');
+  div.className = 'log-line is-new';
+  div.innerHTML = html;
+
+  logEl.prepend(div);
+  logEl.scrollTop = 0;
+  setTimeout(() => div.classList.remove('is-new'), 1400);
+
+  while (logEl.children.length > 60) {
+    logEl.removeChild(logEl.lastElementChild);
+  }
+}
+
+function log(text) {
+  appendLogLine(text);
+  if (netMode === 'host') netHostBroadcast({ type: 'log', html: text });
+}
+
+async function handleRoll(opts = {}) {
+  if (busy || netPendingRoll) return;
+
+  // 联机加入方：只向房主发起掷骰请求，由房主统一计算与广播
+  if (netMode === 'guest') {
+    if (!netConnected) { showToast('正在连接房主，请稍候…'); return; }
+    const cur = players[currentPlayer];
+    if (!cur || cur.id !== myPlayerId) {
+      showToast('还没轮到你哦，等待其他玩家行动');
+      return;
+    }
+    if (editModal.classList.contains('show') || cellModal.classList.contains('show')) return;
+    initAudio();
+    netPendingRoll = true;
+    netSendToHost({ type: 'rollRequest' });
+    setTimeout(() => { if (netPendingRoll) netPendingRoll = false; }, 1800);
+    return;
+  }
+
+  // 联机房主：轮到自己或未联机的玩家才能操作；已被朋友认领的回合由对方设备掷骰
+  // （来自朋友设备的合法请求通过 opts.fromPeer 进入，不再受房主本地回合限制）
+  if (netMode === 'host' && !opts.fromPeer && !canHostRollForCurrent()) {
+    const cur = players[currentPlayer];
+    showToast(`轮到 ${cur ? cur.name : '朋友'}，请在对方的设备上掷骰`);
+    return;
+  }
+
+  busy = true;
+  initAudio();
+
+  pressDice();
+  hideCellTip();
+  boardEl.style.cursor = '';
+  diceHintEl.classList.remove('visible');
+  diceResultEl.classList.remove('visible');
+
+  // 取点数：先均匀随机；若与上一次（不分玩家）相同，则在其余 5 个面中均匀重取，保证不会连续同点
+  let value = 1 + Math.floor(Math.random() * 6);
+  if (value === lastRollValue) {
+    value = 1 + ((value - 1 + 1 + Math.floor(Math.random() * 5)) % 6);
+  }
+  lastRollValue = value;
+  const player = players[currentPlayer];
+
+  if (!diceMesh) renderFallbackDice(value);
+
+  log(`🎲 <b style="color:${player.color}">${escapeHtml(player.name)}</b> 掷出 <b>${value}</b> 点`);
+
+  if (netMode === 'host') {
+    netHostBroadcast({ type: 'rollStart', playerId: player.id, value });
+  }
+
+  playRollSound(REDUCED_MOTION ? 0.8 : 1.9);
+  await animateDiceRoll(value);
+
+  playLandSound();
+
+  resultNumEl.textContent = value;
+  diceResultEl.setAttribute('aria-label', `摇到 ${value} 点，点击再掷一次`);
+  resultNumEl.classList.remove('flip');
+  void resultNumEl.offsetWidth;
+  resultNumEl.classList.add('flip');
+  diceResultEl.classList.add('visible');
+  if (value >= 5) sparkBurst();
+
+  await sleep(240);
+
+  await movePlayer(player, value);
+
+  const cell = cells[player.pos];
+  log(`📍 <b style="color:${player.color}">${escapeHtml(player.name)}</b> 到达第 <b>${player.pos + 1}</b> 格：<b>${escapeHtml(cell.title || '未命名')}</b><span class="log-desc">${escapeHtml(cell.desc || '暂无说明')}</span>`);
+
+  const modalPromise = showCellModal(player, player.pos, cell);
+  if (netMode === 'host') {
+    netHostBroadcast({
+      type: 'result',
+      playerId: player.id,
+      cellIndex: player.pos,
+      title: cell.title || '',
+      desc: cell.desc || ''
+    });
+  }
+  await modalPromise;
+
+  currentPlayer = (currentPlayer + 1) % players.length;
+  if (currentPlayer === 0) shuffleTriggeredThisRound = false;
+  updateTurnUI();
+  updateActiveCell();
+  syncPlayerMeshes();
+
+  busy = false;
+  if (netMode === 'host') netHostBroadcastState();
+}
+
+async function movePlayer(player, steps) {
+  for (let i = 0; i < steps; i++) {
+    const prevPos = player.pos;
+    player.pos = (player.pos + 1) % cellCount;
+    const completedLap = prevPos === cellCount - 1 && player.pos === 0;
+    if (netMode === 'host') {
+      netHostBroadcast({ type: 'step', playerId: player.id, pos: player.pos, step: i });
+    }
+    if (completedLap) {
+      if (!shuffleTriggeredThisRound) {
+        shuffleTriggeredThisRound = true;
+        shuffleCellsContent({
+          notice: `🏁 <b style="color:${player.color}">${escapeHtml(player.name)}</b> 完成一圈，终点到起点！玩法内容已随机打乱`,
+          toast: `🏁 ${player.name} 完成一圈！玩法内容已打乱`
+        });
+      } else {
+        log(`🏁 <b style="color:${player.color}">${escapeHtml(player.name)}</b> 完成一圈（本轮打乱已触发，不再重复打乱）`);
+      }
+    }
+    syncPlayerMeshes();
+    updateActiveCell();
+    playStepSound(i);
+    refreshPlayerStates();
+
+    const landed = player.pos;
+    setTimeout(() => {
+      if (player.pos === landed) pulseCell(landed);
+    }, REDUCED_MOTION ? 0 : 190);
+
+    await sleep(Math.max(150, 250 - i * 14));
+  }
+}
+
+let modalResolver = null;
+let modalKind = null;        // 'result' | 'info'
+let activeResult = null;     // 当前结果弹窗：{ playerId, cellIndex }
+let cellModalCloseTimer = 0;
+let editModalCloseTimer = 0;
+let modalEditIdx = -1;
+let modalEditing = false;
+let modalSaveTimer = 0;
+
+/** 打开弹窗前复位编辑态；若上一次还没收起，先把改动落盘 */
+function prepareModalEdit(idx) {
+  if (modalEditing) {
+    clearTimeout(modalSaveTimer);
+    const prev = cells[modalEditIdx];
+    if (prev) {
+      prev.title = mEditTitle.value;
+      prev.desc = mEditDesc.value;
+      setCellTitle(modalEditIdx);
+    }
+    saveCells();
+    modalEditing = false;
+    mEditFields.hidden = true;
+    mTitle.hidden = false;
+    mDesc.hidden = false;
+    mEditBtn.classList.remove('active');
+    mEditBtn.textContent = '✎ 编辑';
+  }
+  modalEditIdx = idx;
+  mEditTitle.value = (cells[idx] && cells[idx].title) || '';
+  mEditDesc.value = (cells[idx] && cells[idx].desc) || '';
+}
+
+function setModalEditMode(on) {
+  const next = !!on;
+  modalEditing = next;
+  mEditFields.hidden = !next;
+  mTitle.hidden = next;
+  mDesc.hidden = next;
+  mEditBtn.classList.toggle('active', next);
+  mEditBtn.textContent = next ? '✓ 完成' : '✎ 编辑';
+  if (next) {
+    mEditTitle.value = (cells[modalEditIdx] && cells[modalEditIdx].title) || '';
+    mEditDesc.value = (cells[modalEditIdx] && cells[modalEditIdx].desc) || '';
+    setTimeout(() => {
+      try { mEditTitle.focus({ preventScroll: true }); } catch (e) { mEditTitle.focus(); }
+    }, 60);
+  }
+}
+
+/** 输入即写入内存 + 防抖落盘，棋盘悬浮提示同步刷新 */
+function applyModalEdit() {
+  if (!modalEditing || modalEditIdx < 0) return;
+  const c = cells[modalEditIdx];
+  if (!c) return;
+  c.title = mEditTitle.value;
+  c.desc = mEditDesc.value;
+  setCellTitle(modalEditIdx);
+  clearTimeout(modalSaveTimer);
+  modalSaveTimer = setTimeout(saveCells, 120);
+}
+
+/** 退出编辑：立即落盘并回写展示文本 */
+function finishModalEdit(showTip) {
+  if (!modalEditing) return;
+  clearTimeout(modalSaveTimer);
+  const c = cells[modalEditIdx];
+  if (c) {
+    c.title = mEditTitle.value;
+    c.desc = mEditDesc.value;
+    setCellTitle(modalEditIdx);
+  }
+  saveCells();
+  mTitle.textContent = (c && c.title) || '（未命名）';
+  mDesc.textContent = (c && c.desc) || '（暂无说明）';
+  setModalEditMode(false);
+  if (showTip) showToast('格子内容已保存');
+}
+
+function syncModalOpenClass() {
+  const open = cellModal.classList.contains('show') || editModal.classList.contains('show') ||
+               (netModal && netModal.classList.contains('show'));
+  document.body.classList.toggle('modal-open', open);
+}
+
+function openCellModalAnimated() {
+  if (cellModalCard && !REDUCED_MOTION) {
+    const dc = getDiceScreenCenter();
+    const dx = clamp((dc.x - window.innerWidth / 2) * 0.32, -70, 70);
+    const dy = clamp((dc.y - window.innerHeight / 2) * 0.32, -70, 70);
+    cellModalCard.style.setProperty('--from-x', dx.toFixed(1) + 'px');
+    cellModalCard.style.setProperty('--from-y', dy.toFixed(1) + 'px');
+  }
+  cellModal.classList.remove('closing');
+  clearTimeout(cellModalCloseTimer);
+  cellModal.classList.add('show');
+  syncModalOpenClass();
+}
+
+function closeCellModal() {
+  if (!cellModal.classList.contains('show') || cellModal.classList.contains('closing')) return;
+  if (modalEditing) finishModalEdit(false);
+  modalKind = null;
+  activeResult = null;
+  mBtn.disabled = false;
+  cellModal.classList.add('closing');
+  cellModalCloseTimer = setTimeout(() => {
+    cellModal.classList.remove('show', 'closing');
+    syncModalOpenClass();
+  }, REDUCED_MOTION ? 20 : 260);
+  const r = modalResolver;
+  modalResolver = null;
+  if (r) setTimeout(r, REDUCED_MOTION ? 0 : 180);
+}
+
+function closeEditModal(save = true) {
+  if (!editModal.classList.contains('show') || editModal.classList.contains('closing')) return;
+  if (save) saveCells();
+  editModal.classList.add('closing');
+  editModalCloseTimer = setTimeout(() => {
+    editModal.classList.remove('show', 'closing');
+    syncModalOpenClass();
+  }, REDUCED_MOTION ? 20 : 240);
+  hideCellTip();
+}
+
+function showCellModal(player, idx, cell) {
+  return new Promise(resolve => {
+    prepareModalEdit(idx);
+    modalKind = 'result';
+    activeResult = { playerId: player.id, cellIndex: idx };
+    mCellNo.textContent = `第 ${idx + 1} 格`;
+    mTitle.textContent = cell.title || '（未命名）';
+    mDesc.textContent = cell.desc || '（暂无说明）';
+    mPlayer.textContent = player.name;
+    mPlayer.style.color = player.color;
+
+    let canAdvance = true;
+    if (netMode === 'guest') {
+      canAdvance = (myPlayerId != null && player.id === myPlayerId);
+    }
+    mBtn.disabled = !canAdvance;
+    mBtn.textContent = canAdvance ? '完成，下一位 →' : '等待其他玩家确认…';
+
+    modalResolver = () => {
+      modalResolver = null;
+      resolve();
+    };
+    openCellModalAnimated();
+  });
+}
+
+function openInfoModal(idx) {
+  const cell = cells[idx];
+  prepareModalEdit(idx);
+  modalKind = 'info';
+  activeResult = null;
+  mCellNo.textContent = `第 ${idx + 1} 格`;
+  mTitle.textContent = cell.title || '（未命名）';
+  mDesc.textContent = cell.desc || '（暂无说明）';
+  mPlayer.textContent = '预览';
+  mPlayer.style.color = '#c98aa8';
+  mBtn.disabled = false;
+  mBtn.textContent = '知 道 了';
+  modalResolver = null;
+  openCellModalAnimated();
+}
+
+mEditBtn.addEventListener('click', () => {
+  if (!modalEditing) {
+    playClickSound();
+    setModalEditMode(true);
+    return;
+  }
+  playConfirmSound();
+  finishModalEdit(true);
+});
+mEditTitle.addEventListener('input', applyModalEdit);
+mEditDesc.addEventListener('input', applyModalEdit);
+mEditTitle.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); mEditDesc.focus(); }
+});
+
+mBtn.addEventListener('click', () => {
+  if (mBtn.disabled) return;
+  playConfirmSound();
+  // 联机加入方：自己的回合完成后通知房主切换下一位，由房主广播新回合
+  if (modalKind === 'result' && netMode === 'guest') {
+    mBtn.disabled = true;
+    mBtn.textContent = '等待确认…';
+    netSendToHost({ type: 'advance' });
+    return;
+  }
+  closeCellModal();
+});
+cellModal.addEventListener('click', (e) => {
+  if (e.target !== cellModal) return;
+  // 联机结果弹窗必须由本人点击按钮确认（观战者不能直接关掉）
+  if (modalKind === 'result' && netMode === 'guest') return;
+  closeCellModal();
+});
+
+/* =========================================================
+   12. 编辑格子
+   ========================================================= */
+function buildEditGrid() {
+  editGrid.innerHTML = '';
+  if (editTitleEl) editTitleEl.textContent = `编辑 ${cellCount} 个格子`;
+  for (let i = 0; i < cellCount; i++) {
+    const item = document.createElement('div');
+    item.className = 'edit-item';
+    item.style.animationDelay = Math.min(i * 12, 300) + 'ms';
+    item.innerHTML = `
+      <div class="idx">第 ${i + 1} 格</div>
+      <input type="text" maxlength="24" value="${escapeHtml(cells[i].title)}" data-i="${i}" data-field="title" placeholder="游戏标题" />
+      <textarea maxlength="160" data-i="${i}" data-field="desc" placeholder="游戏说明">${escapeHtml(cells[i].desc)}</textarea>
+    `;
+    editGrid.appendChild(item);
+  }
+
+  editGrid.querySelectorAll('input, textarea').forEach(el => {
+    el.addEventListener('input', (e) => {
+      const i = +e.target.dataset.i;
+      const field = e.target.dataset.field;
+      cells[i][field] = e.target.value;
+      if (field === 'title') setCellTitle(i);
+    });
+  });
+}
+
+editBtn.addEventListener('click', () => {
+  if (netMode === 'guest') { showToast('只有房主可以编辑格子'); return; }
+  initAudio();
+  playClickSound();
+  hideCellTip();
+  buildEditGrid();
+  clearTimeout(editModalCloseTimer);
+  editModal.classList.remove('closing');
+  editModal.classList.add('show');
+  syncModalOpenClass();
+});
+
+editClose.addEventListener('click', () => {
+  closeEditModal();
+  log('📝 格子内容已保存');
+  showToast('已保存格子内容');
+});
+
+editSave.addEventListener('click', () => {
+  saveCells();
+  closeEditModal(false);
+  playConfirmSound();
+  log(`✅ ${cellCount} 个格子已保存到本地`);
+  showToast(`已保存 ${cellCount} 个格子`);
+});
+
+editReset.addEventListener('click', () => {
+  if (!confirm('确定要把全部格子恢复为默认内容吗？')) return;
+  cells = DEFAULT_CELLS.map(c => ({ ...c }));
+  saveCells();
+  buildEditGrid();
+  cellEls.forEach((el, i) => setCellTitle(i));
+  playClickSound();
+  log('↩️ 已恢复默认格子内容');
+  showToast('已恢复默认格子');
+});
+
+editModal.addEventListener('click', (e) => {
+  if (e.target === editModal) closeEditModal();
+});
+
+editImport.addEventListener('click', () => {
+  initAudio();
+  playClickSound();
+  editImportFile.click();
+});
+
+editImportFile.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.cells) ? parsed.cells : null);
+      if (!arr) throw new Error('JSON 顶层必须是数组，或包含 cells 数组');
+
+      const next = [];
+      for (let i = 0; i < TOTAL_CELLS; i++) {
+        const src = arr[i] || {};
+        const title = (typeof src.title === 'string' && src.title.trim()) ? src.title.trim() : DEFAULT_CELLS[i].title;
+        const desc  = (typeof src.desc  === 'string' && src.desc.trim())  ? src.desc.trim()  : DEFAULT_CELLS[i].desc;
+        next.push({ title, desc });
+      }
+      cells = next;
+      saveCells();
+      buildEditGrid();
+      cellEls.forEach((el, i) => setCellTitle(i));
+      playConfirmSound();
+      log(`📥 已从「${file.name}」导入 ${Math.min(arr.length, TOTAL_CELLS)} 个格子的内容`);
+      showToast('导入成功');
+    } catch (err) {
+      alert('导入失败：' + err.message);
+    } finally {
+      editImportFile.value = '';
+    }
+  };
+  reader.onerror = () => { alert('读取文件失败，请重试'); editImportFile.value = ''; };
+  reader.readAsText(file, 'utf-8');
+});
+
+editExport.addEventListener('click', () => {
+  initAudio();
+  playClickSound();
+  const data = JSON.stringify(cells, null, 2);
+  const blob = new Blob([data], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'dice_cells.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  log(`📤 已导出当前 ${TOTAL_CELLS} 个格子为 dice_cells.json`);
+  showToast('已导出 dice_cells.json');
+});
+
+/* 随机打乱全部 36 个格子的玩法内容（标题与说明一起洗牌） */
+function shuffleCellsContent(opts = {}) {
+  const notice = opts.notice || '🔀 已随机打乱格子里的玩法内容';
+  const toast = opts.toast || '玩法内容已打乱';
+  const pool = cells.map(c => ({ title: c.title, desc: c.desc }));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  cells.forEach((c, i) => {
+    c.title = pool[i].title;
+    c.desc = pool[i].desc;
+  });
+  saveCells();
+  cellEls.forEach((_, i) => setCellTitle(i));
+  if (netMode === 'host') {
+    netHostBroadcast({
+      type: 'shuffle',
+      cells: cells.map(c => ({ title: c.title || '', desc: c.desc || '' })),
+      toast
+    });
+  }
+  log(notice);
+  showToast(toast);
+}
+
+if (shuffleBtn) {
+  shuffleBtn.addEventListener('click', () => {
+    if (netMode === 'guest') { showToast('只有房主可以打乱玩法内容'); return; }
+    initAudio();
+    playClickSound();
+    shuffleCellsContent();
+  });
+}
+
+/* 转盘格数设置：切换 36 / 18 / 6，默认 18 */
+function updateCellCountUI() {
+  cellCountBtns.forEach(btn => {
+    const active = +btn.dataset.count === cellCount;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  if (editTitleEl) editTitleEl.textContent = `编辑 ${cellCount} 个格子`;
+}
+
+function setCellCount(next) {
+  if (!CELL_COUNT_OPTIONS.includes(next) || next === cellCount) return;
+  cellCount = next;
+  try { localStorage.setItem(CELL_COUNT_STORAGE_KEY, String(cellCount)); } catch (e) { /* 忽略 */ }
+
+  hideCellTip();
+  players.forEach(p => { p.pos = p.pos % cellCount; });
+  buildBoard();
+  layoutBoard();
+  if (!THREE) syncPlayerMeshes();
+  updateActiveCell();
+  updateTurnUI();
+  updateCellCountUI();
+
+  if (players.some(p => p.pos === 0)) {
+    // 棋子落点可能被归位到起点，刷新一次 3D 位置
+    syncPlayerMeshes({ instant: true });
+  }
+  log(`🔧 转盘格子数量已切换为 <b>${cellCount}</b> 格`);
+  showToast(`已切换为 ${cellCount} 格转盘`);
+  if (netMode === 'host') scheduleNetStateBroadcast();
+}
+
+if (cellCountGroup) {
+  cellCountBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (netMode === 'guest') { showToast('只有房主可以修改转盘格数'); return; }
+      initAudio();
+      playClickSound();
+      setCellCount(+btn.dataset.count);
+    });
+  });
+}
+
+/* =========================================================
+   13. 侧栏按钮
+   ========================================================= */
+addPlayerBtn.addEventListener('click', () => {
+  if (netMode === 'guest') { showToast('只有房主可以添加玩家'); return; }
+  initAudio();
+  if (players.length >= 8) { log('⚠️ 最多支持 8 位玩家'); return; }
+  playClickSound();
+  players.push({
+    id: nextPlayerId,
+    name: `玩家 ${nextPlayerId}`,
+    color: PALETTE[(nextPlayerId - 1) % PALETTE.length],
+    pos: 0
+  });
+  nextPlayerId++;
+  renderPlayerList({ justAdded: players.length - 1 });
+  syncPlayerMeshes();
+  updateTurnUI();
+  updateActiveCell();
+  if (netMode === 'host') scheduleNetStateBroadcast();
+});
+
+labelToggleBtn.addEventListener('click', () => {
+  initAudio();
+  playClickSound();
+  showPlayerLabels = !showPlayerLabels;
+  try {
+    localStorage.setItem(LABEL_STORAGE_KEY, showPlayerLabels ? '1' : '0');
+  } catch (e) { /* 忽略 */ }
+
+  labelToggleBtn.classList.toggle('active', showPlayerLabels);
+  labelToggleBtn.textContent = showPlayerLabels ? '名称' : '名称关';
+  labelToggleBtn.setAttribute('aria-pressed', String(showPlayerLabels));
+  if (playerLabelsEl) {
+    playerLabelsEl.classList.toggle('hidden', !showPlayerLabels);
+  }
+  if (showPlayerLabels) updatePlayerLabels();
+});
+
+function onBoardPointerMove(e) {
+  if (!diceMesh) return;
+  const onDice = !busy && hitTestDice(e.clientX, e.clientY);
+  boardEl.style.cursor = onDice ? 'pointer' : '';
+}
+
+function onBoardClick(e) {
+  if (busy) return;
+  if (hitTestDice(e.clientX, e.clientY)) {
+    initAudio();
+    handleRoll();
+    return;
+  }
+}
+
+boardEl.addEventListener('click', onBoardClick);
+boardEl.addEventListener('pointermove', onBoardPointerMove);
+boardEl.addEventListener('pointerleave', () => { boardEl.style.cursor = ''; hideCellTip(); });
+
+diceHitEl.addEventListener('click', () => {
+  if (busy || diceMesh) return;
+  initAudio();
+  handleRoll();
+});
+
+// 点击骰子结果气泡 = 再掷一次
+diceResultEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (busy) return;
+  initAudio();
+  handleRoll();
+});
+
+resetBtn.addEventListener('click', () => {
+  if (netMode === 'guest') { showToast('只有房主可以重置进度'); return; }
+  initAudio();
+  playClickSound();
+
+  playerMeshes.forEach(g => {
+    g.userData.jump = null;
+    g.userData.vanishT = REDUCED_MOTION ? 0.01 : 0.24;
+    g.userData.vanishDur = REDUCED_MOTION ? 0.01 : 0.24;
+  });
+
+  players.forEach(p => p.pos = 0);
+  currentPlayer = 0;
+  shuffleTriggeredThisRound = false;
+  syncPlayerMeshes();
+  updateTurnUI();
+  updateActiveCell();
+
+  boardEl.classList.remove('fx-bounce');
+  void boardEl.offsetWidth;
+  boardEl.classList.add('fx-bounce');
+  setTimeout(() => boardEl.classList.remove('fx-bounce'), 520);
+
+  logEl.classList.add('clearing');
+  setTimeout(() => {
+    logEl.innerHTML = '';
+    logEl.classList.remove('clearing');
+    log('🔄 游戏进度已重置');
+  }, REDUCED_MOTION ? 20 : 260);
+
+  showToast('进度已重置');
+  if (netMode === 'host') scheduleNetStateBroadcast();
+});
+
+soundBtn.addEventListener('click', () => {
+  soundOn = !soundOn;
+  soundBtn.textContent = soundOn ? '🔊' : '🔇';
+  if (soundOn) { initAudio(); playClickSound(); }
+});
+
+document.addEventListener('keydown', (e) => {
+  const netOpen = netModal && netModal.classList.contains('show');
+  if (e.code === 'Space' && !busy && !editModal.classList.contains('show') && !cellModal.classList.contains('show') && !netOpen) {
+    e.preventDefault();
+    handleRoll();
+  }
+  if (e.code === 'Escape') {
+    if (cellModal.classList.contains('show')) {
+      if (!(modalKind === 'result' && netMode === 'guest')) closeCellModal();
+    }
+    if (editModal.classList.contains('show')) closeEditModal();
+    if (netOpen) closeNetModal();
+  }
+});
+
+/* =========================================================
+   13.5 手机端：摇一摇掷骰
+   ========================================================= */
+let shakeEnabled = false;
+let shakeHintLogged = false;
+let shakeMotionHandler = null;
+let shakeCooldownUntil = 0;
+let shakePeakTimes = [];
+let shakeLastSample = null;
+let shakeLastSampleAt = 0;
+
+function isMobileBoardLayout() {
+  return !!(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
+}
+
+function motionSupported() {
+  return typeof window.DeviceMotionEvent !== 'undefined';
+}
+
+function updateShakeButton() {
+  if (!shakeBtn) return;
+  const show = motionSupported() && isMobileBoardLayout();
+  shakeBtn.classList.toggle('available', show);
+  if (!show) return;
+  shakeBtn.classList.toggle('active', shakeEnabled);
+  shakeBtn.textContent = shakeEnabled ? '摇一摇已开' : '开启摇一摇';
+  shakeBtn.setAttribute('aria-pressed', String(shakeEnabled));
+  shakeBtn.title = shakeEnabled ? '晃动手机即可掷骰子，点击可关闭' : '开启后晃动手机即可掷骰子';
+}
+
+function triggerShakeRoll() {
+  if (busy) return;
+  if (editModal.classList.contains('show') || cellModal.classList.contains('show')) return;
+  if (shakeBtn) {
+    shakeBtn.classList.remove('shaking');
+    void shakeBtn.offsetWidth;
+    shakeBtn.classList.add('shaking');
+  }
+  if (navigator.vibrate) { try { navigator.vibrate(25); } catch (e) { /* 忽略 */ } }
+  initAudio();
+  handleRoll();
+}
+
+function onDeviceMotion(e) {
+  if (!shakeEnabled) return;
+  const now = performance.now();
+  if (now < shakeCooldownUntil) return;
+
+  const gravityAcc = e.accelerationIncludingGravity;
+  const linearAcc = e.acceleration;
+  const hasGravity = !!(gravityAcc && gravityAcc.x != null && gravityAcc.y != null && gravityAcc.z != null);
+  const acc = hasGravity ? gravityAcc : linearAcc;
+  if (!acc || acc.x == null || acc.y == null || acc.z == null) return;
+
+  // 采样间隔过大（页面挂起/切后台）或首次采样：只记录基准
+  if (!shakeLastSample || now - shakeLastSampleAt > 300) {
+    shakeLastSample = { x: acc.x, y: acc.y, z: acc.z, mag: Math.hypot(acc.x, acc.y, acc.z) };
+    shakeLastSampleAt = now;
+    return;
+  }
+
+  const dx = acc.x - shakeLastSample.x;
+  const dy = acc.y - shakeLastSample.y;
+  const dz = acc.z - shakeLastSample.z;
+  const delta = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const mag = Math.hypot(acc.x, acc.y, acc.z);
+  const threshold = hasGravity ? 12 : 6;
+  const isPeak = delta > threshold || (hasGravity && Math.abs(mag - 9.81) > threshold);
+  const prevMag = shakeLastSample.mag;
+
+  shakeLastSample = { x: acc.x, y: acc.y, z: acc.z, mag };
+  shakeLastSampleAt = now;
+
+  if (!isPeak) return;
+  // 忽略瞬间的单次磕碰：400ms 内连续两次明显加速度峰值才算“摇”
+  shakePeakTimes = shakePeakTimes.filter(t => now - t <= 400);
+  if (shakePeakTimes.length && now - shakePeakTimes[shakePeakTimes.length - 1] < 45) return;
+  shakePeakTimes.push(now);
+  if (shakePeakTimes.length >= 2) {
+    shakePeakTimes = [];
+    shakeCooldownUntil = now + 1200;
+    triggerShakeRoll();
+  }
+}
+
+function attachShakeListener() {
+  if (shakeMotionHandler) return;
+  shakeMotionHandler = onDeviceMotion;
+  window.addEventListener('devicemotion', shakeMotionHandler, { passive: true });
+}
+
+function detachShakeListener() {
+  if (!shakeMotionHandler) return;
+  window.removeEventListener('devicemotion', shakeMotionHandler);
+  shakeMotionHandler = null;
+}
+
+function setShakeEnabled(on, opts = {}) {
+  if (on && !motionSupported()) {
+    if (!opts.silent) showToast('当前设备不支持摇一摇');
+    return;
+  }
+  shakeEnabled = on;
+  shakeLastSample = null;
+  shakePeakTimes = [];
+  if (on) {
+    attachShakeListener();
+    if (!opts.silent) {
+      playConfirmSound();
+      showToast('摇一摇已开启');
+      if (!shakeHintLogged) {
+        shakeHintLogged = true;
+        log('📳 晃动手机即可掷骰子。');
+      }
+    }
+  } else {
+    detachShakeListener();
+    if (!opts.silent) showToast('摇一摇已关闭');
+  }
+  updateShakeButton();
+}
+
+async function onShakeBtnClick() {
+  initAudio();
+  if (shakeEnabled) {
+    playClickSound();
+    setShakeEnabled(false);
+    return;
+  }
+  if (!motionSupported()) {
+    showToast('当前设备不支持摇一摇');
+    return;
+  }
+  const DME = window.DeviceMotionEvent;
+  if (typeof DME.requestPermission === 'function') {
+    try {
+      const state = await DME.requestPermission();
+      if (state === 'granted') {
+        setShakeEnabled(true);
+      } else {
+        showToast('未获得运动权限，无法开启摇一摇');
+      }
+    } catch (err) {
+      showToast('无法开启摇一摇，请检查浏览器权限设置');
+    }
+  } else {
+    playClickSound();
+    setShakeEnabled(true);
+  }
+}
+
+function initShakeRoll() {
+  if (!shakeBtn) return;
+  if (!motionSupported()) {
+    shakeBtn.classList.remove('available');
+    return;
+  }
+  if (diceHintEl && isMobileBoardLayout()) {
+    diceHintEl.textContent = '点击骰子 / 摇摇手机掷骰';
+  }
+  const DME = window.DeviceMotionEvent;
+  if (isMobileBoardLayout() && typeof DME.requestPermission === 'function') {
+    // iOS 需要在用户手势中申请运动与方向权限
+    updateShakeButton();
+    if (!shakeHintLogged) {
+      shakeHintLogged = true;
+      log('📳 点右上角「开启摇一摇」，晃动手机也能掷骰。');
+    }
+  } else if (isMobileBoardLayout()) {
+    // Android 等浏览器可直接监听，默认开启
+    setShakeEnabled(true, { silent: true });
+    if (!shakeHintLogged) {
+      shakeHintLogged = true;
+      log('📳 晃动手机也可以掷骰子。');
+    }
+  } else {
+    updateShakeButton();
+  }
+}
+
+if (shakeBtn) shakeBtn.addEventListener('click', onShakeBtnClick);
+window.addEventListener('resize', updateShakeButton);
+
+
+/* =========================================================
+   13.4 局域网联机（自动搜索房间 + WebRTC 点对点直连）
+   ========================================================= */
+const NET_BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
+const NET_TOPIC_BASE = 'shameplay-dice/v1/lan';
+const NET_DISCOVERY_TOPIC = NET_TOPIC_BASE + '/discovery';
+const NET_ICE_SERVERS = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.miwifi.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' }
+];
+
+function netRandCode(len, alphabet = 'abcdefghjkmnpqrstuvwxyz23456789') {
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out;
+}
+function netGenRoomId() {
+  return netRandCode(4, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+}
+function netSigTopic(roomId) {
+  return `${NET_TOPIC_BASE}/sig/${roomId}`;
+}
+const NET_CLIENT_ID = 'dice_' + netRandCode(10);
+
+/* ---- 极简 MQTT over WebSocket（仅用 QoS0 发布/订阅，做房间发现与信令） ---- */
+function mqttVarLen(n) {
+  const out = [];
+  do {
+    let d = n % 128;
+    n = Math.floor(n / 128);
+    if (n > 0) d |= 0x80;
+    out.push(d);
+  } while (n > 0);
+  return out;
+}
+function mqttUtf8Bytes(str) {
+  return new TextEncoder().encode(str);
+}
+
+class NetMqttClient {
+  constructor() {
+    this.ws = null;
+    this.buf = new Uint8Array(0);
+    this.connected = false;
+    this.closed = false;
+    this.packetId = 0;
+    this.keepTimer = 0;
+    this.onMessage = null;
+    this.onClose = null;
+  }
+  connect(url, clientId) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let ws;
+      try {
+        ws = new WebSocket(url, 'mqtt');
+      } catch (e) {
+        reject(new Error('当前浏览器不支持联机信令'));
+        return;
+      }
+      this.ws = ws;
+      ws.binaryType = 'arraybuffer';
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { ws.close(); } catch (e) { /* 忽略 */ }
+        reject(new Error('连接超时'));
+      }, 8000);
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      };
+      ws.onopen = () => {
+        try {
+          const cid = mqttUtf8Bytes(clientId);
+          const body = new Uint8Array(12 + cid.length);
+          // 协议名 "MQTT"、版本 4、clean session、keepalive 60s、clientId 长度
+          body.set([0x00, 0x04, 0x4D, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x3C], 0);
+          body[10] = (cid.length >> 8) & 255;
+          body[11] = cid.length & 255;
+          body.set(cid, 12);
+          this._sendFrame(0x10, body);
+        } catch (e) {
+          fail(new Error('无法连接房间服务'));
+        }
+      };
+      ws.onmessage = (ev) => {
+        try {
+          if (!(ev.data instanceof ArrayBuffer)) return;
+          this._handleData(new Uint8Array(ev.data), () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            this.connected = true;
+            this._startKeepAlive();
+            resolve(this);
+          }, fail);
+        } catch (e) {
+          fail(new Error('房间服务通信异常'));
+        }
+      };
+      ws.onerror = () => {
+        fail(new Error('无法连接房间服务'));
+      };
+      ws.onclose = () => {
+        const wasConnected = this.connected;
+        this.connected = false;
+        clearInterval(this.keepTimer);
+        if (!settled) {
+          fail(new Error('无法连接房间服务'));
+          return;
+        }
+        if (wasConnected && !this.closed && typeof this.onClose === 'function') {
+          const cb = this.onClose;
+          this.onClose = null;
+          cb();
+        }
+      };
+    });
+  }
+  _sendRaw(bytes) {
+    if (!this.ws || this.ws.readyState !== 1) throw new Error('房间服务未连接');
+    this.ws.send(bytes);
+  }
+  _sendFrame(firstByte, body) {
+    const len = mqttVarLen(body.length);
+    const out = new Uint8Array(1 + len.length + body.length);
+    out[0] = firstByte;
+    out.set(len, 1);
+    out.set(body, 1 + len.length);
+    this._sendRaw(out);
+  }
+  _nextPacketId() {
+    this.packetId = this.packetId >= 65535 ? 1 : this.packetId + 1;
+    return this.packetId;
+  }
+  subscribe(topic) {
+    const id = this._nextPacketId();
+    const t = mqttUtf8Bytes(topic);
+    const body = new Uint8Array(2 + 2 + t.length + 1);
+    body[0] = (id >> 8) & 255;
+    body[1] = id & 255;
+    body[2] = (t.length >> 8) & 255;
+    body[3] = t.length & 255;
+    body.set(t, 4);
+    body[4 + t.length] = 0;
+    this._sendFrame(0x82, body);
+  }
+  publish(topic, payload) {
+    const t = mqttUtf8Bytes(topic);
+    const p = mqttUtf8Bytes(String(payload));
+    const body = new Uint8Array(2 + t.length + p.length);
+    body[0] = (t.length >> 8) & 255;
+    body[1] = t.length & 255;
+    body.set(t, 2);
+    body.set(p, 2 + t.length);
+    this._sendFrame(0x30, body);
+  }
+  _startKeepAlive() {
+    clearInterval(this.keepTimer);
+    this.keepTimer = setInterval(() => {
+      if (!this.connected) return;
+      try { this._sendRaw(new Uint8Array([0xC0, 0x00])); } catch (e) { /* 忽略 */ }
+    }, 20000);
+  }
+  _handleData(chunk, onAck, onFail) {
+    const merged = new Uint8Array(this.buf.length + chunk.length);
+    merged.set(this.buf, 0);
+    merged.set(chunk, this.buf.length);
+    this.buf = merged;
+    while (true) {
+      const data = this.buf;
+      if (data.length < 2) return;
+      let mult = 1, value = 0, idx = 1, count = 0;
+      while (true) {
+        if (idx >= data.length) return;
+        const enc = data[idx++];
+        count++;
+        value += (enc & 127) * mult;
+        if ((enc & 128) === 0) break;
+        mult *= 128;
+        if (count > 4) {
+          try { this.ws.close(); } catch (e) { /* 忽略 */ }
+          return;
+        }
+      }
+      const total = idx + value;
+      if (data.length < total) return;
+      const type = data[0] >> 4;
+      const body = data.slice(idx, total);
+      this.buf = data.slice(total);
+      if (type === 2) {
+        if (body.length >= 2 && body[1] !== 0) onFail(new Error('房间服务拒绝连接'));
+        else onAck();
+      } else if (type === 3 && body.length >= 2) {
+        const topicLen = (body[0] << 8) | body[1];
+        if (body.length < 2 + topicLen) continue;
+        const topic = new TextDecoder().decode(body.slice(2, 2 + topicLen));
+        const payload = new TextDecoder().decode(body.slice(2 + topicLen));
+        if (typeof this.onMessage === 'function') {
+          try { this.onMessage(topic, payload); } catch (e) { /* 忽略 */ }
+        }
+      }
+    }
+  }
+  close() {
+    this.closed = true;
+    this.connected = false;
+    clearInterval(this.keepTimer);
+    this.onMessage = null;
+    this.onClose = null;
+    if (this.ws) {
+      try {
+        this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
+        this.ws.close();
+      } catch (e) { /* 忽略 */ }
+    }
+  }
+}
+
+function dropNetMqtt() {
+  const c = netMqtt;
+  netMqtt = null;
+  if (c) c.close();
+}
+
+async function ensureNetMqtt() {
+  if (netMqtt && netMqtt.connected) return netMqtt;
+  if (netMqttConnectPromise) return netMqttConnectPromise;
+  netMqttConnectPromise = (async () => {
+    if (netMqtt) {
+      const old = netMqtt;
+      netMqtt = null;
+      old.close();
+    }
+    const client = new NetMqttClient();
+    client.onMessage = onNetMqttMessage;
+    client.onClose = () => {
+      if (netMqtt === client) {
+        netMqtt = null;
+        onNetMqttClosed();
+      }
+    };
+    try {
+      await client.connect(NET_BROKER_URL, NET_CLIENT_ID + '_' + netRandCode(4));
+    } catch (e) {
+      client.close();
+      throw e;
+    }
+    if (!client.connected) {
+      client.close();
+      throw new Error('无法连接房间服务');
+    }
+    netMqtt = client;
+    return client;
+  })();
+  try {
+    return await netMqttConnectPromise;
+  } finally {
+    netMqttConnectPromise = null;
+  }
+}
+
+function onNetMqttClosed() {
+  if (netMode === 'host') {
+    netSetMsg('房间服务连接中断，正在重连…');
+    scheduleHostReconnect();
+  } else if (netMode === 'guest' && !netConnected && netJoinTarget) {
+    failGuestJoin('连接中断，请重试');
+  } else if (netSearching && netMode === 'off') {
+    scheduleSearchReconnect();
+  }
+}
+
+function scheduleHostReconnect() {
+  if (netHostReconnectTimer) return;
+  netHostReconnectTimer = setTimeout(async () => {
+    netHostReconnectTimer = 0;
+    if (netMode !== 'host' || !netRoomId) return;
+    try {
+      const mqtt = await ensureNetMqtt();
+      if (netMode !== 'host' || !netRoomId) {
+        if (netMode === 'off' && !netSearching && netMqtt === mqtt) dropNetMqtt();
+        return;
+      }
+      mqtt.subscribe(netSigTopic(netRoomId));
+      startHostPresence();
+      netSetMsg('');
+      renderNetPanel();
+    } catch (e) {
+      if (netMode === 'host') scheduleHostReconnect();
+    }
+  }, 1500);
+}
+
+function scheduleSearchReconnect() {
+  if (netSearchReconnectTimer) return;
+  netSetMsg('连接中断，正在重连…');
+  netSearchReconnectTimer = setTimeout(async () => {
+    netSearchReconnectTimer = 0;
+    if (!netSearching || netMode !== 'off') return;
+    try {
+      const mqtt = await ensureNetMqtt();
+      if (!netSearching || netMode !== 'off') {
+        if (netMode === 'off' && !netSearching && netMqtt === mqtt) dropNetMqtt();
+        return;
+      }
+      mqtt.subscribe(NET_DISCOVERY_TOPIC);
+      netSetMsg('');
+    } catch (e) {
+      if (netSearching && netMode === 'off') scheduleSearchReconnect();
+    }
+  }, 1500);
+}
+
+/* ---- 房间广播与房间搜索 ---- */
+function publishHostPresence() {
+  if (netMode !== 'host' || !netRoomId || !netMqtt || !netMqtt.connected) return;
+  const me = players.find(p => p.id === hostPlayerId);
+  const payload = {
+    t: 'presence',
+    v: 1,
+    roomId: netRoomId,
+    hostPlayerName: me ? me.name : '玩家',
+    count: 1 + connectedPeers().length,
+    max: 8,
+    cellCount,
+    ts: Date.now()
+  };
+  try { netMqtt.publish(NET_DISCOVERY_TOPIC, JSON.stringify(payload)); } catch (e) { /* 忽略 */ }
+}
+
+function startHostPresence() {
+  stopHostPresence();
+  publishHostPresence();
+  netPresenceTimer = setInterval(publishHostPresence, 1100);
+}
+
+function stopHostPresence() {
+  clearInterval(netPresenceTimer);
+  netPresenceTimer = 0;
+}
+
+function handleDiscoveryMessage(msg) {
+  if (!msg || msg.t !== 'presence' || !msg.roomId) return;
+  if (!netSearching || netMode === 'host') return;
+  const prev = netRooms.get(msg.roomId);
+  const next = {
+    roomId: String(msg.roomId).slice(0, 8),
+    hostPlayerName: String(msg.hostPlayerName || '玩家').slice(0, 24),
+    count: clamp(+msg.count || 1, 1, 8),
+    cellCount: +msg.cellCount || 18,
+    seenAt: Date.now()
+  };
+  const changed = !prev ||
+    prev.hostPlayerName !== next.hostPlayerName ||
+    prev.count !== next.count ||
+    prev.cellCount !== next.cellCount;
+  netRooms.set(next.roomId, next);
+  if (changed) renderRoomList();
+}
+
+function updateSearchHint() {
+  if (!netSearchHintEl) return;
+  if (!netSearching) {
+    netSearchHintEl.textContent = '';
+    return;
+  }
+  if (netRooms.size > 0) {
+    netSearchHintEl.textContent = `发现 ${netRooms.size} 个房间，点击「加入」即可进入`;
+    return;
+  }
+  if (Date.now() - netSearchSince < 1600) {
+    netSearchHintEl.textContent = '正在搜索同一 Wi-Fi 下的房间…';
+  } else {
+    netSearchHintEl.textContent = '暂未发现房间，请确认房主已开启联机房间';
+  }
+}
+
+function renderRoomList() {
+  if (!netRoomListEl) return;
+  const rooms = [...netRooms.values()].sort((a, b) => b.seenAt - a.seenAt);
+  if (!rooms.length) {
+    const scanning = netSearching && Date.now() - netSearchSince < 1600;
+    netRoomListEl.innerHTML = `<div class="net-room-empty">${scanning ? '📡 正在扫描附近的房间…' : '📭 还没有发现房间，可点击右上角「重新搜索」'}</div>`;
+    updateSearchHint();
+    return;
+  }
+  netRoomListEl.innerHTML = rooms.map(r => `
+    <div class="net-room">
+      <div class="net-room-main">
+        <div class="net-room-name">${escapeHtml(r.hostPlayerName)} 的房间</div>
+        <div class="net-room-sub">房间号 ${escapeHtml(r.roomId)} · ${clamp(r.count, 1, 8)}/8 人 · ${+r.cellCount || 18} 格</div>
+      </div>
+      <button class="btn-primary net-join-btn" type="button" data-room="${escapeHtml(r.roomId)}"${r.count >= 8 ? ' disabled' : ''}>${r.count >= 8 ? '已满' : '加入'}</button>
+    </div>`).join('');
+  updateSearchHint();
+}
+
+function stopSearchTicker() {
+  clearInterval(netSearchTicker);
+  netSearchTicker = 0;
+}
+
+function startSearchTicker() {
+  stopSearchTicker();
+  netSearchTicker = setInterval(() => {
+    if (!netSearching) return;
+    const now = Date.now();
+    let changed = false;
+    netRooms.forEach((r, id) => {
+      if (now - r.seenAt > 4500) {
+        netRooms.delete(id);
+        changed = true;
+      }
+    });
+    if (changed || !netRooms.size) renderRoomList();
+    else updateSearchHint();
+  }, 700);
+}
+
+async function startRoomSearch() {
+  if (netMode !== 'off' || netSearching || netHostStarting) return;
+  netSearching = true;
+  netSearchSince = Date.now();
+  netRooms.clear();
+  netSetMsg('');
+  startSearchTicker();
+  updateNetUI();
+  renderNetPanel();
+  try {
+    const mqtt = await ensureNetMqtt();
+    if (!netSearching || netMode !== 'off') {
+      if (netMode === 'off' && !netSearching && netMqtt === mqtt) dropNetMqtt();
+      return;
+    }
+    mqtt.subscribe(NET_DISCOVERY_TOPIC);
+  } catch (e) {
+    if (!netSearching || netMode !== 'off') return;
+    netSearching = false;
+    stopSearchTicker();
+    netRooms.clear();
+    netSetMsg('无法连接房间服务，请检查网络后重试');
+    showToast('搜索失败，请检查网络');
+    updateNetUI();
+    renderNetPanel();
+  }
+}
+
+async function refreshRoomSearch() {
+  if (netMode !== 'off' || !netSearching) return;
+  netRooms.clear();
+  netSearchSince = Date.now();
+  netSetMsg('');
+  renderRoomList();
+  try {
+    const mqtt = await ensureNetMqtt();
+    if (!netSearching || netMode !== 'off') {
+      if (netMode === 'off' && !netSearching && netMqtt === mqtt) dropNetMqtt();
+      return;
+    }
+    mqtt.subscribe(NET_DISCOVERY_TOPIC);
+  } catch (e) {
+    if (netSearching && netMode === 'off') scheduleSearchReconnect();
+  }
+}
+
+function stopNetSearch(clearMsg = true) {
+  netSearching = false;
+  stopSearchTicker();
+  clearTimeout(netSearchReconnectTimer);
+  netSearchReconnectTimer = 0;
+  netRooms.clear();
+  if (netMode === 'off' && !netJoinTarget) dropNetMqtt();
+  if (clearMsg) netSetMsg('');
+  updateNetUI();
+  renderNetPanel();
+}
+
+function onNetMqttMessage(topic, payload) {
+  let msg;
+  try { msg = JSON.parse(payload); } catch (e) { return; }
+  if (!msg || !msg.t) return;
+  if (topic === NET_DISCOVERY_TOPIC) {
+    handleDiscoveryMessage(msg);
+    return;
+  }
+  if (netMode === 'host' && netRoomId && topic === netSigTopic(netRoomId)) {
+    handleHostSignal(msg);
+    return;
+  }
+  if (netMode === 'guest' && !netConnected && netJoinTarget && netRoomId && topic === netSigTopic(netRoomId)) {
+    handleGuestSignal(msg);
+  }
+}
+
+/* ---- WebRTC 点对点数据通道 ---- */
+function connectedPeers() {
+  return peers.filter(pr => pr.connected && pr.dc && pr.dc.readyState === 'open');
+}
+
+function currentPlayerOwnerPeer() {
+  const cur = players[currentPlayer];
+  if (!cur) return null;
+  return connectedPeers().find(pr => pr.playerId === cur.id) || null;
+}
+
+function canHostRollForCurrent() {
+  if (netMode !== 'host') return true;
+  return !currentPlayerOwnerPeer();
+}
+
+function sendPeerMessage(peer, msg) {
+  if (!peer || !peer.dc || peer.dc.readyState !== 'open') return false;
+  try { peer.dc.send(JSON.stringify(msg)); return true; } catch (e) { return false; }
+}
+
+function netHostBroadcast(msg, exceptPeer = null) {
+  if (netMode !== 'host') return;
+  const raw = JSON.stringify(msg);
+  connectedPeers().forEach(pr => {
+    if (pr === exceptPeer) return;
+    try { pr.dc.send(raw); } catch (e) { /* 忽略 */ }
+  });
+}
+
+function serializeNetState() {
+  return {
+    cellCount,
+    cells: cells.map(c => ({ title: c.title || '', desc: c.desc || '' })),
+    players: players.map(p => ({ id: p.id, name: p.name, color: p.color, pos: p.pos })),
+    nextPlayerId,
+    currentPlayer,
+    lastRollValue,
+    modal: (modalKind === 'result' && activeResult)
+      ? { playerId: activeResult.playerId, cellIndex: activeResult.cellIndex }
+      : null
+  };
+}
+
+function netHostBroadcastState() {
+  if (netMode !== 'host') return;
+  netHostBroadcast({ type: 'state', state: serializeNetState() });
+}
+
+function scheduleNetStateBroadcast() {
+  if (netMode !== 'host') return;
+  clearTimeout(netStateTimer);
+  netStateTimer = setTimeout(() => {
+    netStateTimer = 0;
+    netHostBroadcastState();
+  }, 160);
+}
+
+function netSendToHost(msg) {
+  if (netMode !== 'guest' || !hostPeer) return false;
+  return sendPeerMessage(hostPeer, msg);
+}
+
+function applyNetState(st) {
+  if (!st || netMode !== 'guest') return;
+  let boardDirty = false;
+
+  if (Array.isArray(st.cells) && st.cells.length === TOTAL_CELLS) {
+    cells = st.cells.map((c, i) => ({
+      title: String(c.title ?? DEFAULT_CELLS[i].title),
+      desc: String(c.desc ?? DEFAULT_CELLS[i].desc)
+    }));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cells)); } catch (e) { /* 忽略 */ }
+  }
+
+  if (CELL_COUNT_OPTIONS.includes(st.cellCount) && st.cellCount !== cellCount) {
+    cellCount = st.cellCount;
+    try { localStorage.setItem(CELL_COUNT_STORAGE_KEY, String(cellCount)); } catch (e) { /* 忽略 */ }
+    boardDirty = true;
+  }
+
+  if (Array.isArray(st.players) && st.players.length) {
+    players = st.players.map(p => ({
+      id: +p.id,
+      name: String(p.name || '玩家'),
+      color: p.color || PALETTE[0],
+      pos: (((+p.pos || 0) % cellCount) + cellCount) % cellCount
+    }));
+  }
+  if (typeof st.nextPlayerId === 'number') nextPlayerId = st.nextPlayerId;
+  if (players.length) {
+    currentPlayer = (((st.currentPlayer | 0) % players.length) + players.length) % players.length;
+  }
+  lastRollValue = st.lastRollValue || 0;
+
+  if (boardDirty) {
+    hideCellTip();
+    buildBoard();
+    layoutBoard();
+    if (!THREE) syncPlayerMeshes();
+  } else {
+    cellEls.forEach((_, i) => setCellTitle(i));
+  }
+
+  renderPlayerList();
+  syncPlayerMeshes({ rebuild: true, instant: true });
+  updateActiveCell();
+  updateTurnUI();
+  updateCellCountUI();
+  netPendingRoll = false;
+
+  if (st.modal && st.modal.playerId != null && cells[st.modal.cellIndex]) {
+    const p = players.find(x => x.id === st.modal.playerId);
+    if (p) {
+      const same = cellModal.classList.contains('show') && modalKind === 'result' &&
+        activeResult && activeResult.playerId === p.id && activeResult.cellIndex === st.modal.cellIndex;
+      if (!same) {
+        showCellModal(p, st.modal.cellIndex, cells[st.modal.cellIndex]);
+      } else {
+        mTitle.textContent = cells[st.modal.cellIndex].title || '（未命名）';
+        mDesc.textContent = cells[st.modal.cellIndex].desc || '（暂无说明）';
+      }
+      busy = true;
+    }
+  } else {
+    if (cellModal.classList.contains('show') && modalKind === 'result') closeCellModal();
+    busy = false;
+  }
+}
+
+/* ---- 加入方：接收房主的掷骰/移动/结果 ---- */
+async function handleRemoteRollStart(msg) {
+  if (netMode !== 'guest' || busy) return;
+  netPendingRoll = false;
+  const value = clamp(+msg.value || 1, 1, 6);
+  const player = players.find(p => p.id === msg.playerId);
+  if (!player) return;
+  busy = true;
+  initAudio();
+  pressDice();
+  hideCellTip();
+  boardEl.style.cursor = '';
+  diceHintEl.classList.remove('visible');
+  diceResultEl.classList.remove('visible');
+  if (!diceMesh) renderFallbackDice(value);
+
+  playRollSound(REDUCED_MOTION ? 0.8 : 1.9);
+  await animateDiceRoll(value);
+  playLandSound();
+
+  resultNumEl.textContent = value;
+  diceResultEl.setAttribute('aria-label', `摇到 ${value} 点`);
+  resultNumEl.classList.remove('flip');
+  void resultNumEl.offsetWidth;
+  resultNumEl.classList.add('flip');
+  diceResultEl.classList.add('visible');
+  if (value >= 5) sparkBurst();
+  await sleep(240);
+}
+
+function handleRemoteStep(msg) {
+  if (netMode !== 'guest') return;
+  const p = players.find(x => x.id === msg.playerId);
+  if (!p) return;
+  p.pos = (((+msg.pos || 0) % cellCount) + cellCount) % cellCount;
+  syncPlayerMeshes();
+  updateActiveCell();
+  playStepSound(+msg.step || 0);
+  refreshPlayerStates();
+  const landed = p.pos;
+  setTimeout(() => {
+    if (p.pos === landed) pulseCell(landed);
+  }, REDUCED_MOTION ? 0 : 190);
+}
+
+function handleRemoteResult(msg) {
+  if (netMode !== 'guest') return;
+  const p = players.find(x => x.id === msg.playerId);
+  if (!p) return;
+  const idx = clamp(+msg.cellIndex || 0, 0, cells.length - 1);
+  const cell = cells[idx] || { title: msg.title || '', desc: msg.desc || '' };
+  showCellModal(p, idx, cell);
+  busy = true;
+}
+
+/* ---- 房主：处理加入方请求 ---- */
+function handleHostIncoming(peer, raw) {
+  let msg;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  if (!msg || !msg.type) return;
+
+  if (msg.type === 'rollRequest') {
+    if (busy) {
+      sendPeerMessage(peer, { type: 'deny', reason: '正在行动中，请稍候' });
+      return;
+    }
+    const cur = players[currentPlayer];
+    if (!cur || peer.playerId !== cur.id) {
+      sendPeerMessage(peer, { type: 'deny', reason: '还没轮到你哦' });
+      return;
+    }
+    if (editModal.classList.contains('show') || cellModal.classList.contains('show')) {
+      sendPeerMessage(peer, { type: 'deny', reason: '房主正在操作，请稍候' });
+      return;
+    }
+    if (netModal && netModal.classList.contains('show')) closeNetModal();
+    handleRoll({ fromPeer: peer });
+  } else if (msg.type === 'advance') {
+    if (busy && modalKind === 'result' && activeResult &&
+        activeResult.playerId === peer.playerId && cellModal.classList.contains('show')) {
+      closeCellModal();
+    }
+  }
+}
+
+function assignPlayerToPeer(peer) {
+  const claimed = new Set();
+  if (hostPlayerId != null) claimed.add(hostPlayerId);
+  peers.forEach(pr => {
+    if (pr !== peer && pr.connected && pr.playerId != null) claimed.add(pr.playerId);
+  });
+  let player = players.find(p => !claimed.has(p.id));
+  if (player) return player;
+  if (players.length >= 8) return null;
+  player = {
+    id: nextPlayerId,
+    name: `玩家 ${nextPlayerId}`,
+    color: PALETTE[(nextPlayerId - 1) % PALETTE.length],
+    pos: 0
+  };
+  nextPlayerId++;
+  players.push(player);
+  renderPlayerList();
+  syncPlayerMeshes();
+  updateTurnUI();
+  updateActiveCell();
+  return player;
+}
+
+function onHostChannelOpen(peer, dc) {
+  if (netMode !== 'host' || peer.removed) {
+    try { dc.close(); } catch (e) { /* 忽略 */ }
+    return;
+  }
+  const player = assignPlayerToPeer(peer);
+  if (!player) {
+    try { dc.send(JSON.stringify({ type: 'reject', reason: '房间玩家已满（最多 8 位）' })); } catch (e) { /* 忽略 */ }
+    setTimeout(() => removeHostPeer(peer), 300);
+    return;
+  }
+  peer.dc = dc;
+  peer.playerId = player.id;
+  peer.connected = true;
+  peer.awaitingAnswer = false;
+  clearTimeout(peer.pendingTimer);
+  sendPeerMessage(peer, { type: 'hello', yourPlayerId: player.id, state: serializeNetState() });
+  log(`🌐 <b>${escapeHtml(player.name)}</b> 已加入联机`);
+  netSetMsg('');
+  updateNetUI();
+  renderNetPanel();
+  publishHostPresence();
+  scheduleNetStateBroadcast();
+}
+
+function removeHostPeer(peer) {
+  if (!peer || peer.removed) return;
+  const wasConnected = !!peer.connected;
+  const player = peer.playerId != null ? players.find(x => x.id === peer.playerId) : null;
+  peer.removed = true;
+  peer.connected = false;
+  peer.awaitingAnswer = false;
+  clearTimeout(peer.pendingTimer);
+  peer.pendingTimer = 0;
+  try { if (peer.dc) { peer.dc.onopen = peer.dc.onclose = peer.dc.onmessage = peer.dc.onerror = null; peer.dc.close(); } } catch (e) { /* 忽略 */ }
+  try { if (peer.pc) { peer.pc.onconnectionstatechange = null; peer.pc.close(); } } catch (e) { /* 忽略 */ }
+  peers = peers.filter(pr => pr !== peer);
+  if (netMode !== 'host') return;
+  if (wasConnected) {
+    log(`📴 ${player ? escapeHtml(player.name) : '一位朋友'} 已断开联机`);
+  }
+  updateNetUI();
+  renderNetPanel();
+  publishHostPresence();
+  scheduleNetStateBroadcast();
+}
+
+function waitForIceComplete(pc, timeout = 2200, grace = 600) {
+  return new Promise(resolve => {
+    if (pc.iceGatheringState === 'complete') { resolve(); return; }
+    let done = false;
+    let graceTimer = 0;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clearTimeout(graceTimer);
+      pc.removeEventListener('icegatheringstatechange', check);
+      pc.removeEventListener('icecandidate', onCand);
+      resolve();
+    };
+    const check = () => { if (pc.iceGatheringState === 'complete') finish(); };
+    const onCand = (e) => {
+      if (!e.candidate) { finish(); return; }
+      // 拿到首个候选（通常是本机局域网地址）后再等一小会儿收集 STUN 候选，避免拖慢同 Wi-Fi 加入
+      if (!graceTimer) graceTimer = setTimeout(finish, grace);
+    };
+    const timer = setTimeout(finish, timeout);
+    pc.addEventListener('icegatheringstatechange', check);
+    pc.addEventListener('icecandidate', onCand);
+  });
+}
+
+/* ---- 房主：开启房间、处理自动加入信令 ---- */
+function ensureHostRole() {
+  if (netMode === 'host') return;
+  netMode = 'host';
+  netConnected = true;
+  hostPlayerId = players[0] ? players[0].id : null;
+  document.body.classList.remove('net-guest');
+  document.body.classList.add('net-host');
+  renderPlayerList();
+  updateNetUI();
+  renderNetPanel();
+}
+
+async function startHostRoom() {
+  if (netMode !== 'off' || netHostStarting) return;
+  if (netSearching) stopNetSearch(false);
+  netHostStarting = true;
+  if (netHostStartBtn) netHostStartBtn.disabled = true;
+  if (netSearchBtn) netSearchBtn.disabled = true;
+  netSetMsg('正在开启联机房间…');
+  try {
+    const mqtt = await ensureNetMqtt();
+    if (netMode !== 'off') return;
+    const roomId = netGenRoomId();
+    netRoomId = roomId;
+    mqtt.subscribe(netSigTopic(roomId));
+    ensureHostRole();
+    startHostPresence();
+    netSetMsg('房间已开启，朋友点「搜索房间加入」即可进入。');
+  } catch (err) {
+    stopHostPresence();
+    dropNetMqtt();
+    netRoomId = null;
+    netMode = 'off';
+    netConnected = false;
+    hostPlayerId = null;
+    document.body.classList.remove('net-host');
+    netSetMsg('开启失败：' + (err && err.message ? err.message : '请检查网络后重试'));
+    showToast('开启房间失败，请检查网络');
+    updateNetUI();
+    renderNetPanel();
+  } finally {
+    netHostStarting = false;
+    if (netHostStartBtn) netHostStartBtn.disabled = false;
+    if (netSearchBtn) netSearchBtn.disabled = netSearching;
+  }
+}
+
+function handleHostSignal(msg) {
+  if (netMode !== 'host' || !netRoomId || msg.roomId !== netRoomId) return;
+  if (msg.t === 'joinReq' && msg.from) {
+    acceptHostJoinRequest(String(msg.from));
+  } else if (msg.t === 'answer' && msg.from) {
+    const peer = peers.find(pr => !pr.removed && pr.clientId === msg.from);
+    if (!peer || peer.connected || !peer.awaitingAnswer || typeof msg.sdp !== 'string') return;
+    peer.awaitingAnswer = false;
+    peer.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp }).catch(() => removeHostPeer(peer));
+  } else if (msg.t === 'leave' && msg.from) {
+    const peer = peers.find(pr => !pr.removed && pr.clientId === msg.from);
+    if (peer) removeHostPeer(peer);
+  }
+}
+
+async function acceptHostJoinRequest(clientId) {
+  if (netMode !== 'host' || !netRoomId) return;
+  const roomId = netRoomId;
+  const existing = peers.find(pr => !pr.removed && pr.clientId === clientId);
+  if (existing) {
+    // 重复的加入请求：若已生成邀请则重发 offer，避免遗漏
+    if (!existing.connected && existing.offerRaw && netMqtt && netMqtt.connected) {
+      try { netMqtt.publish(netSigTopic(roomId), existing.offerRaw); } catch (e) { /* 忽略 */ }
+    }
+    return;
+  }
+  if (peers.length >= 7) {
+    try {
+      if (netMqtt && netMqtt.connected) {
+        netMqtt.publish(netSigTopic(roomId), JSON.stringify({
+          t: 'reject', v: 1, roomId, to: clientId, reason: '房间人数已满（最多 8 位玩家）'
+        }));
+      }
+    } catch (e) { /* 忽略 */ }
+    return;
+  }
+
+  const pc = new RTCPeerConnection({ iceServers: NET_ICE_SERVERS });
+  const peer = {
+    id: ++peerSeq, pc, dc: null, playerId: null, connected: false, removed: false,
+    clientId, awaitingAnswer: true, offerRaw: '', pendingTimer: 0
+  };
+  peers.push(peer);
+
+  const dc = pc.createDataChannel('dicegame', { ordered: true });
+  peer.dc = dc;
+  dc.onopen = () => onHostChannelOpen(peer, dc);
+  dc.onclose = () => removeHostPeer(peer);
+  dc.onerror = () => {};
+  dc.onmessage = (e) => handleHostIncoming(peer, e.data);
+  pc.onconnectionstatechange = () => {
+    if (peer.removed) return;
+    const st = pc.connectionState;
+    if (st === 'failed' || st === 'closed') removeHostPeer(peer);
+    if (st === 'disconnected') {
+      setTimeout(() => {
+        if (!peer.removed && pc.connectionState === 'disconnected') removeHostPeer(peer);
+      }, 3000);
+    }
+  };
+  peer.pendingTimer = setTimeout(() => {
+    if (!peer.removed && !peer.connected) {
+      removeHostPeer(peer);
+      try {
+        if (netMqtt && netMqtt.connected && netMode === 'host' && netRoomId === roomId) {
+          netMqtt.publish(netSigTopic(roomId), JSON.stringify({
+            t: 'reject', v: 1, roomId, to: clientId, reason: '连接超时，请重试'
+          }));
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+  }, 16000);
+
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await waitForIceComplete(pc, 2200);
+    if (peer.removed || netMode !== 'host' || netRoomId !== roomId) return;
+    const raw = JSON.stringify({
+      t: 'offer', v: 1, roomId, to: clientId, from: roomId, sdp: pc.localDescription.sdp
+    });
+    peer.offerRaw = raw;
+    if (!netMqtt || !netMqtt.connected) throw new Error('房间服务已断开');
+    netMqtt.publish(netSigTopic(roomId), raw);
+  } catch (err) {
+    if (!peer.removed) removeHostPeer(peer);
+    try {
+      if (netMqtt && netMqtt.connected && netMode === 'host' && netRoomId === roomId) {
+        netMqtt.publish(netSigTopic(roomId), JSON.stringify({
+          t: 'reject', v: 1, roomId, to: clientId, reason: '房主连接失败，请重试'
+        }));
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+}
+
+/* ---- 加入方：自动搜索后请求加入 / 建立连接 / 断开 ---- */
+function clearGuestJoinTimers() {
+  clearTimeout(netJoinTimer);
+  clearTimeout(netJoinRetryTimer);
+  netJoinTimer = 0;
+  netJoinRetryTimer = 0;
+}
+
+function cleanupGuestPeer(peer) {
+  if (!peer || peer.removed) return;
+  peer.removed = true;
+  try {
+    if (peer.dc) {
+      peer.dc.onopen = peer.dc.onmessage = peer.dc.onclose = peer.dc.onerror = null;
+      peer.dc.close();
+    }
+  } catch (e) { /* 忽略 */ }
+  try {
+    if (peer.pc) {
+      peer.pc.ondatachannel = null;
+      peer.pc.onconnectionstatechange = null;
+      peer.pc.close();
+    }
+  } catch (e) { /* 忽略 */ }
+  if (pendingGuestConn === peer) pendingGuestConn = null;
+}
+
+function cancelGuestJoin(sendLeave = true) {
+  if (netMode !== 'guest' || netConnected) return;
+  const roomId = netRoomId;
+  const cid = netJoinClientId;
+  if (sendLeave && roomId && cid && netMqtt && netMqtt.connected) {
+    try {
+      netMqtt.publish(netSigTopic(roomId), JSON.stringify({ t: 'leave', v: 1, roomId, from: cid }));
+    } catch (e) { /* 忽略 */ }
+  }
+  clearGuestJoinTimers();
+  if (pendingGuestConn) cleanupGuestPeer(pendingGuestConn);
+  if (hostPeer && hostPeer !== pendingGuestConn) cleanupGuestPeer(hostPeer);
+  pendingGuestConn = null;
+  hostPeer = null;
+  netMode = 'off';
+  netConnected = false;
+  myPlayerId = null;
+  netRoomId = null;
+  netJoinTarget = null;
+  netJoinClientId = null;
+  netJoinLabel = '';
+  document.body.classList.remove('net-guest');
+  updateNetUI();
+  renderNetPanel();
+}
+
+function failGuestJoin(reason) {
+  const roomId = netRoomId;
+  const cid = netJoinClientId;
+  if (roomId && cid && netMqtt && netMqtt.connected) {
+    try {
+      netMqtt.publish(netSigTopic(roomId), JSON.stringify({ t: 'leave', v: 1, roomId, from: cid }));
+    } catch (e) { /* 忽略 */ }
+  }
+  clearGuestJoinTimers();
+  if (pendingGuestConn) cleanupGuestPeer(pendingGuestConn);
+  if (hostPeer && hostPeer !== pendingGuestConn) cleanupGuestPeer(hostPeer);
+  pendingGuestConn = null;
+  hostPeer = null;
+  if (roomId) netRooms.delete(roomId);
+  const stillHasService = !!(netMqtt && netMqtt.connected);
+  netMode = 'off';
+  netConnected = false;
+  myPlayerId = null;
+  netRoomId = null;
+  netJoinTarget = null;
+  netJoinClientId = null;
+  netJoinLabel = '';
+  document.body.classList.remove('net-guest');
+  if (stillHasService) {
+    try { netMqtt.subscribe(NET_DISCOVERY_TOPIC); } catch (e) { /* 忽略 */ }
+    if (!netSearching) {
+      netSearching = true;
+      netSearchSince = Date.now();
+      startSearchTicker();
+    }
+  } else {
+    netSearching = false;
+    stopSearchTicker();
+    clearTimeout(netSearchReconnectTimer);
+    netSearchReconnectTimer = 0;
+    dropNetMqtt();
+  }
+  netSetMsg(reason || '加入失败，请重试');
+  updateNetUI();
+  renderNetPanel();
+  showToast(reason || '加入失败，请重试');
+}
+
+function handleGuestSignal(msg) {
+  if (netMode !== 'guest' || netConnected || !netJoinTarget || !netJoinClientId) return;
+  if (msg.roomId !== netRoomId) return;
+  if (msg.t === 'closed') {
+    failGuestJoin('房主已关闭房间');
+    return;
+  }
+  if (msg.to !== netJoinClientId) return;
+  if (msg.t === 'reject') {
+    failGuestJoin(msg.reason || '无法加入房间');
+    return;
+  }
+  if (msg.t === 'offer' && typeof msg.sdp === 'string') {
+    if (pendingGuestConn) return;
+    acceptGuestOffer(msg);
+  }
+}
+
+async function acceptGuestOffer(msg) {
+  const roomId = netRoomId;
+  const cid = netJoinClientId;
+  if (netMode !== 'guest' || netConnected || !roomId || !cid || !netJoinTarget) return;
+  netSetMsg('正在建立连接…');
+  const pc = new RTCPeerConnection({ iceServers: NET_ICE_SERVERS });
+  const peer = { pc, dc: null, connected: false, removed: false };
+  pendingGuestConn = peer;
+  hostPeer = peer;
+
+  pc.ondatachannel = (ev) => {
+    const dc = ev.channel;
+    peer.dc = dc;
+    dc.onopen = () => onGuestChannelOpen(peer, dc);
+    dc.onmessage = (e) => handleGuestRawMessage(e.data);
+    dc.onclose = () => {
+      if (netMode === 'guest' && hostPeer === peer) {
+        if (peer.connected || netConnected) disconnectGuestLocal(true);
+        else if (pendingGuestConn === peer) failGuestJoin('连接已断开，请重试');
+      }
+    };
+    dc.onerror = () => {};
+  };
+  pc.onconnectionstatechange = () => {
+    if (peer.removed) return;
+    const st = pc.connectionState;
+    if (st === 'failed' || st === 'closed') {
+      if (netMode === 'guest' && hostPeer === peer) {
+        if (peer.connected || netConnected) disconnectGuestLocal(peer.connected);
+        else if (pendingGuestConn === peer) failGuestJoin('连接失败，请重试');
+      } else {
+        cleanupGuestPeer(peer);
+      }
+    } else if (st === 'disconnected') {
+      setTimeout(() => {
+        if (peer.removed || pc.connectionState !== 'disconnected' || netMode !== 'guest' || hostPeer !== peer) return;
+        if (peer.connected || netConnected) disconnectGuestLocal(true);
+        else failGuestJoin('连接失败，请重试');
+      }, 3500);
+    }
+  };
+
+  try {
+    await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await waitForIceComplete(pc, 2200);
+    if (peer.removed || netMode !== 'guest' || netConnected) return;
+    if (netJoinClientId !== cid || netJoinTarget !== roomId) return;
+    if (!netMqtt || !netMqtt.connected) throw new Error('房间服务已断开');
+    const answerMsg = {
+      t: 'answer', v: 1, roomId, from: cid, to: roomId, sdp: pc.localDescription.sdp
+    };
+    netMqtt.publish(netSigTopic(roomId), JSON.stringify(answerMsg));
+    netSetMsg('正在建立连接…');
+  } catch (err) {
+    if (pendingGuestConn === peer) failGuestJoin('连接失败，请重试');
+  }
+}
+
+function disconnectGuestLocal(notify) {
+  const wasConnected = netMode === 'guest' && netConnected;
+  clearGuestJoinTimers();
+  const p = hostPeer || pendingGuestConn;
+  if (p) cleanupGuestPeer(p);
+  hostPeer = null;
+  pendingGuestConn = null;
+  netMode = 'off';
+  netConnected = false;
+  myPlayerId = null;
+  netRoomId = null;
+  netJoinTarget = null;
+  netJoinClientId = null;
+  netJoinLabel = '';
+  netPendingRoll = false;
+  busy = false;
+  netSearching = false;
+  stopSearchTicker();
+  clearTimeout(netSearchReconnectTimer);
+  netSearchReconnectTimer = 0;
+  dropNetMqtt();
+  document.body.classList.remove('net-guest');
+  if (cellModal.classList.contains('show') && modalKind === 'result') closeCellModal();
+  netSetMsg('');
+  updateNetUI();
+  renderPlayerList();
+  renderNetPanel();
+  if (notify && wasConnected) {
+    showToast('房主已断开联机，已切换为单机');
+    appendLogLine('📴 房主已断开联机。');
+  }
+}
+
+function handleGuestMessage(msg) {
+  if (!msg || !msg.type) return;
+  switch (msg.type) {
+    case 'hello': {
+      if (netMode !== 'guest') return;
+      netConnected = true;
+      myPlayerId = msg.yourPlayerId;
+      pendingGuestConn = null;
+      clearGuestJoinTimers();
+      netJoinTarget = null;
+      netJoinClientId = null;
+      netJoinLabel = '';
+      netSearching = false;
+      stopSearchTicker();
+      dropNetMqtt();
+      if (editModal.classList.contains('show')) closeEditModal(false);
+      applyNetState(msg.state);
+      document.body.classList.add('net-guest');
+      netSetMsg('');
+      updateNetUI();
+      renderNetPanel();
+      const me = players.find(p => p.id === myPlayerId);
+      appendLogLine(`🌐 已加入联机房间${me ? `，你操控「${escapeHtml(me.name)}」` : ''}`);
+      showToast(me ? `已加入房间：${me.name}` : '已加入房间');
+      break;
+    }
+    case 'state':
+      applyNetState(msg.state);
+      renderNetPanel();
+      break;
+    case 'log':
+      if (typeof msg.html === 'string') appendLogLine(msg.html);
+      break;
+    case 'rollStart':
+      handleRemoteRollStart(msg);
+      break;
+    case 'step':
+      handleRemoteStep(msg);
+      break;
+    case 'shuffle':
+      if (Array.isArray(msg.cells) && msg.cells.length === TOTAL_CELLS) {
+        cells = msg.cells.map((c, i) => ({
+          title: String(c.title ?? DEFAULT_CELLS[i].title),
+          desc: String(c.desc ?? DEFAULT_CELLS[i].desc)
+        }));
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cells)); } catch (e) { /* 忽略 */ }
+        cellEls.forEach((_, i) => setCellTitle(i));
+      }
+      if (msg.toast) showToast(msg.toast);
+      break;
+    case 'result':
+      handleRemoteResult(msg);
+      break;
+    case 'deny':
+      netPendingRoll = false;
+      showToast(msg.reason || '现在还不能掷骰');
+      break;
+    case 'reject':
+      disconnectGuestLocal(false);
+      netSetMsg(msg.reason || '无法加入房间');
+      showToast(msg.reason || '无法加入房间');
+      break;
+    case 'close':
+      disconnectGuestLocal(true);
+      break;
+  }
+}
+
+function handleGuestRawMessage(raw) {
+  let msg;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  handleGuestMessage(msg);
+}
+
+function onGuestChannelOpen(peer, dc) {
+  if (netMode !== 'guest' || peer.removed) {
+    try { dc.close(); } catch (e) { /* 忽略 */ }
+    return;
+  }
+  peer.dc = dc;
+  peer.connected = true;
+  hostPeer = peer;
+  pendingGuestConn = null;
+  netSetMsg('已连上房主，正在同步房间…');
+}
+
+async function joinRoom(roomId) {
+  if (netMode !== 'off') return;
+  if (!roomId) return;
+  const room = netRooms.get(roomId);
+  if (!room) {
+    showToast('房间已关闭，请重新搜索');
+    return;
+  }
+  if (room.count >= 8) {
+    showToast('房间人数已满（最多 8 位玩家）');
+    return;
+  }
+  if (!netSearching) {
+    netSearching = true;
+    netSearchSince = Date.now();
+    startSearchTicker();
+  }
+  clearGuestJoinTimers();
+  if (pendingGuestConn) cleanupGuestPeer(pendingGuestConn);
+  if (hostPeer) cleanupGuestPeer(hostPeer);
+  pendingGuestConn = null;
+  hostPeer = null;
+  netMode = 'guest';
+  netConnected = false;
+  myPlayerId = null;
+  netRoomId = roomId;
+  netJoinTarget = roomId;
+  netJoinLabel = `${room.hostPlayerName || '玩家'} 的房间`;
+  netJoinClientId = NET_CLIENT_ID + 'j' + (++netJoinSeq);
+  netSetMsg('正在连接房间服务…');
+  updateNetUI();
+  renderNetPanel();
+
+  let mqtt;
+  try {
+    mqtt = await ensureNetMqtt();
+  } catch (e) {
+    if (netMode === 'guest' && netJoinTarget === roomId) {
+      failGuestJoin('无法连接房间服务，请检查网络后重试');
+    }
+    return;
+  }
+  if (netMode !== 'guest' || netJoinTarget !== roomId || netConnected) {
+    if (netMode === 'off' && !netSearching && netMqtt === mqtt) dropNetMqtt();
+    return;
+  }
+  if (!netRooms.has(roomId)) {
+    failGuestJoin('房主已关闭房间');
+    return;
+  }
+  try {
+    mqtt.subscribe(netSigTopic(roomId));
+    const req = JSON.stringify({
+      t: 'joinReq', v: 1, roomId, from: netJoinClientId, ts: Date.now()
+    });
+    mqtt.publish(netSigTopic(roomId), req);
+    netSetMsg('正在加入房间…');
+    netJoinRetryTimer = setTimeout(() => {
+      netJoinRetryTimer = 0;
+      if (netMode === 'guest' && !netConnected && netJoinTarget === roomId && netMqtt && netMqtt.connected) {
+        try { netMqtt.publish(netSigTopic(roomId), req); } catch (e) { /* 忽略 */ }
+      }
+    }, 3500);
+    netJoinTimer = setTimeout(() => {
+      netJoinTimer = 0;
+      if (netMode === 'guest' && !netConnected && netJoinTarget === roomId) {
+        failGuestJoin('加入超时，请确认房主仍在房间中后重试');
+      }
+    }, 10000);
+  } catch (e) {
+    failGuestJoin('连接房间失败，请重试');
+  }
+}
+
+/* ---- 退出联机 ---- */
+function leaveNetwork() {
+  const wasHost = netMode === 'host';
+  const wasGuest = netMode === 'guest' && netConnected;
+  const wasJoining = netMode === 'guest' && !netConnected && !!netJoinTarget;
+
+  if (wasHost) {
+    if (netMqtt && netMqtt.connected && netRoomId) {
+      try {
+        netMqtt.publish(netSigTopic(netRoomId), JSON.stringify({ t: 'closed', v: 1, roomId: netRoomId }));
+      } catch (e) { /* 忽略 */ }
+    }
+    [...peers].forEach(pr => sendPeerMessage(pr, { type: 'close' }));
+    [...peers].forEach(pr => {
+      pr.removed = true;
+      clearTimeout(pr.pendingTimer);
+      try {
+        if (pr.dc) { pr.dc.onopen = pr.dc.onclose = pr.dc.onmessage = pr.dc.onerror = null; pr.dc.close(); }
+      } catch (e) { /* 忽略 */ }
+      try {
+        if (pr.pc) { pr.pc.onconnectionstatechange = null; pr.pc.close(); }
+      } catch (e) { /* 忽略 */ }
+    });
+    peers = [];
+    clearTimeout(netStateTimer);
+    netStateTimer = 0;
+    stopHostPresence();
+    clearTimeout(netHostReconnectTimer);
+    netHostReconnectTimer = 0;
+  }
+  if (wasJoining && netMqtt && netMqtt.connected && netRoomId && netJoinClientId) {
+    try {
+      netMqtt.publish(netSigTopic(netRoomId), JSON.stringify({ t: 'leave', v: 1, roomId: netRoomId, from: netJoinClientId }));
+    } catch (e) { /* 忽略 */ }
+  }
+  if (hostPeer || pendingGuestConn) cleanupGuestPeer(hostPeer || pendingGuestConn);
+  hostPeer = null;
+  pendingGuestConn = null;
+  clearGuestJoinTimers();
+  clearTimeout(netHostReconnectTimer);
+  netHostReconnectTimer = 0;
+  clearTimeout(netSearchReconnectTimer);
+  netSearchReconnectTimer = 0;
+  netSearching = false;
+  stopSearchTicker();
+  stopHostPresence();
+  dropNetMqtt();
+  netMode = 'off';
+  netConnected = false;
+  myPlayerId = null;
+  hostPlayerId = null;
+  netRoomId = null;
+  netJoinTarget = null;
+  netJoinClientId = null;
+  netJoinLabel = '';
+  netPendingRoll = false;
+  busy = false;
+  netRooms.clear();
+  if (cellModal.classList.contains('show') && modalKind === 'result') closeCellModal();
+  document.body.classList.remove('net-host', 'net-guest');
+  renderPlayerList();
+  updateNetUI();
+  renderNetPanel();
+  netSetMsg('');
+  if (wasHost) {
+    appendLogLine('🌐 已关闭联机房间。');
+    showToast('已关闭联机房间');
+  } else if (wasGuest) {
+    appendLogLine('🌐 已退出联机房间。');
+    showToast('已退出联机');
+  }
+}
+
+/* ---- 联机 UI 与弹窗 ---- */
+function updateNetUI() {
+  if (!netBtn) return;
+  const active = netMode !== 'off' || netSearching;
+  netBtn.classList.toggle('active', active);
+  if (netBtnText) {
+    if (netMode === 'host') netBtnText.textContent = '联机中';
+    else if (netMode === 'guest') netBtnText.textContent = netConnected ? '联机中' : '加入中';
+    else if (netSearching) netBtnText.textContent = '搜索中';
+    else netBtnText.textContent = '联机';
+  }
+  netBtn.title = netMode === 'off' && !netSearching ? '局域网联机' : '局域网联机（点击查看）';
+}
+
+function netSetMsg(text) {
+  if (netMsgEl) netMsgEl.textContent = text || '';
+}
+
+function renderNetPanel() {
+  if (!netConnectedPanel || !netLandingPanel) return;
+  const host = netMode === 'host';
+  const guestConnected = netMode === 'guest' && netConnected;
+  const joining = netMode === 'guest' && !netConnected;
+
+  if (host || guestConnected) {
+    netLandingPanel.hidden = true;
+    netConnectedPanel.hidden = false;
+    if (host) {
+      const list = connectedPeers();
+      if (netStatusEl) {
+        netStatusEl.textContent = list.length
+          ? `房间已开启 · 已加入 ${list.length} 位朋友`
+          : '房间已开启 · 等待朋友加入';
+      }
+      if (netInfoEl) {
+        const me = players.find(p => p.id === hostPlayerId);
+        let html = `房间号：<b>${escapeHtml(netRoomId || '----')}</b><br>` +
+          `你的玩家：<b>${escapeHtml(me ? me.name : '玩家')}</b>（房主）`;
+        if (list.length) {
+          html += '<br>' + list.map(pr => {
+            const p = players.find(x => x.id === pr.playerId);
+            return `· ${escapeHtml(p ? p.name : '玩家')}（已加入）`;
+          }).join('<br>');
+        } else {
+          html += '<br>让同一 Wi-Fi 下的朋友打开本页面，点左上角「联机」→「搜索房间加入」。';
+        }
+        netInfoEl.innerHTML = html;
+      }
+      if (netLeaveBtn) netLeaveBtn.textContent = '关闭房间';
+    } else {
+      if (netStatusEl) netStatusEl.textContent = '已加入房间';
+      if (netInfoEl) {
+        const me = players.find(p => p.id === myPlayerId);
+        netInfoEl.innerHTML =
+          `你操控：<b>${escapeHtml(me ? me.name : '玩家')}</b><br>` +
+          '轮到你时，在你自己的设备上点击骰子或摇一摇掷骰；完成后点击「完成，下一位」。';
+      }
+      if (netLeaveBtn) netLeaveBtn.textContent = '退出联机';
+    }
+    return;
+  }
+
+  netConnectedPanel.hidden = true;
+  netLandingPanel.hidden = false;
+  if (netHomeActions) netHomeActions.hidden = netSearching || joining;
+  if (netSearchWrap) netSearchWrap.hidden = !(netSearching && !joining);
+  if (netJoiningPanel) netJoiningPanel.hidden = !joining;
+  if (netHostStartBtn) netHostStartBtn.disabled = netHostStarting;
+  if (netSearchBtn) netSearchBtn.disabled = netSearching || netHostStarting;
+  if (joining) {
+    if (netJoiningText) netJoiningText.textContent = `正在加入 ${netJoinLabel || '房间'}…`;
+  } else if (netSearching) {
+    renderRoomList();
+  }
+}
+
+function openNetModal() {
+  if (!netModal) return;
+  renderNetPanel();
+  netModal.classList.add('show');
+  syncModalOpenClass();
+}
+
+function closeNetModal() {
+  if (!netModal || !netModal.classList.contains('show')) return;
+  netModal.classList.remove('show');
+  syncModalOpenClass();
+  if (netMode === 'guest' && !netConnected) {
+    cancelGuestJoin(true);
+    stopNetSearch(false);
+    netSetMsg('');
+  } else if (netMode === 'off' && netSearching) {
+    stopNetSearch(true);
+  }
+}
+
+if (netBtn) {
+  netBtn.addEventListener('click', () => {
+    initAudio();
+    playClickSound();
+    openNetModal();
+  });
+}
+if (netCloseBtn) {
+  netCloseBtn.addEventListener('click', () => {
+    playClickSound();
+    closeNetModal();
+  });
+}
+if (netModal) {
+  netModal.addEventListener('click', (e) => {
+    if (e.target === netModal) closeNetModal();
+  });
+}
+if (netHostStartBtn) {
+  netHostStartBtn.addEventListener('click', () => {
+    initAudio();
+    playClickSound();
+    startHostRoom();
+  });
+}
+if (netSearchBtn) {
+  netSearchBtn.addEventListener('click', () => {
+    initAudio();
+    playClickSound();
+    startRoomSearch();
+  });
+}
+if (netSearchRefresh) {
+  netSearchRefresh.addEventListener('click', () => {
+    initAudio();
+    playClickSound();
+    refreshRoomSearch();
+  });
+}
+if (netSearchStop) {
+  netSearchStop.addEventListener('click', () => {
+    playClickSound();
+    stopNetSearch(true);
+  });
+}
+if (netRoomListEl) {
+  netRoomListEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.net-join-btn');
+    if (!btn || !btn.dataset.room) return;
+    initAudio();
+    playClickSound();
+    joinRoom(btn.dataset.room);
+  });
+}
+if (netLeaveBtn) {
+  netLeaveBtn.addEventListener('click', () => {
+    playClickSound();
+    leaveNetwork();
+  });
+}
+
+/* =========================================================
+   14. 初始化
+   ========================================================= */
+function init() {
+  buildBoard();
+  renderPlayerList();
+  initFallbackPips();
+
+  if (labelToggleBtn) {
+    labelToggleBtn.classList.toggle('active', showPlayerLabels);
+    labelToggleBtn.textContent = showPlayerLabels ? '名称' : '名称关';
+    labelToggleBtn.setAttribute('aria-pressed', String(showPlayerLabels));
+  }
+  if (playerLabelsEl) {
+    playerLabelsEl.classList.toggle('hidden', !showPlayerLabels);
+  }
+
+  updateCellCountUI();
+  updateNetUI();
+  renderNetPanel();
+  initThree();
+  layoutBoard();
+  updateTurnUI();
+  updateActiveCell();
+
+  window.addEventListener('resize', scheduleLayout);
+  if (window.ResizeObserver) {
+    new ResizeObserver(scheduleLayout).observe(boardStage);
+  }
+
+  log('👋 欢迎来到骰子格子游戏！点击棋盘中央的<b>骰子</b>开始。');
+  log('💡 按 <b>空格键</b> 也可以掷骰子。');
+  initShakeRoll();
+  diceHintEl.classList.add('visible');
+}
+
+init();
+</script>
+</body>
+</html>
